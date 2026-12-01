@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { classOrder } from './schools'
 import { prisma } from './prisma'
 import { RequestError } from './response'
-import { questionForm } from './forms'
+import { storedOptions } from './forms'
 
 export function assertOpen(period: { isActive: boolean, startDate: Date, endDate: Date }) {
   const now = new Date()
@@ -12,7 +12,7 @@ export function assertOpen(period: { isActive: boolean, startDate: Date, endDate
   if (now > period.endDate) throw new RequestError('该调研期已结束', 403)
 }
 
-export const surveyOptions = questionForm.shape.options
+export const surveyOptions = storedOptions
 export type SurveyQuestion = { id: number, order: number, content: string, options: z.infer<typeof surveyOptions> }
 export type ClassSubject = { id: number, name: string, teacherName: string }
 
@@ -40,6 +40,6 @@ export async function readSurvey(periodId: number) {
   }
 }
 
-export function assignedInPeriod(periodId: number, classId: number): Prisma.TeachingAssignmentWhereInput {
-  return { classId, subject: { periods: { some: { periodId } } } }
+export function assignedInPeriod(periodId: number, group: { id: number, schoolId: number, grade: string }): Prisma.TeachingAssignmentWhereInput {
+  return { classId: group.id, subject: { periods: { some: { periodId } }, exclusions: { none: { schoolId: group.schoolId, grade: group.grade } } } }
 }

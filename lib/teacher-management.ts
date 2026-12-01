@@ -6,6 +6,7 @@ import { openPeriodWhere } from './periods'
 import { prisma } from './prisma'
 import { RequestError } from './response'
 import { classOrder } from './schools'
+import { readExclusions } from './grade-subjects'
 import { Slot, slotKey } from './teacher-forms'
 
 export function withSchool(handler: (req: NextRequest, schoolId: number, ctx: Context) => Promise<Response>, options?: { hasQuery: true }) {
@@ -37,7 +38,11 @@ export async function timetable(db: Prisma.TransactionClient, schoolId: number, 
       subjectId: true, teacher: { select: { id: true, name: true } },
     } },
   } })
-  return { subjects, classes }
+  const exclusions = await readExclusions(db, schoolId)
+  const visibleIds = new Set(subjects.map(s => s.id))
+  return { subjects, classes: classes.map(c => ({ ...c,
+    excludedSubjectIds: exclusions.filter(e => e.grade === c.grade && visibleIds.has(e.subjectId)).map(e => e.subjectId),
+  })) }
 }
 
 export async function registrationData(teacherId: number) {
@@ -52,11 +57,17 @@ export async function validateSlots(db: Prisma.TransactionClient, schoolId: numb
   if (new Set(slots.map(slotKey)).size !== slots.length) throw new RequestError('班级与学科不能重复')
   const classIds = [...new Set(slots.map(s => s.classId))]
   const subjectIds = [...new Set(slots.map(s => s.subjectId))]
-  if (await db.schoolClass.count({ where: { schoolId, id: { in: classIds } } }) !== classIds.length) {
+  const classes = await db.schoolClass.findMany({ where: { schoolId, id: { in: classIds } }, select: { id: true, grade: true } })
+  if (classes.length !== classIds.length) {
     throw new RequestError('只能登记本校班级', 403)
   }
   if (await db.subject.count({ where: { id: { in: subjectIds } } }) !== subjectIds.length) {
     throw new RequestError('学科不存在')
+  }
+  const exclusions = await readExclusions(db, schoolId)
+  const grades = new Map(classes.map(c => [c.id, c.grade]))
+  if (slots.some(s => exclusions.some(e => e.grade === grades.get(s.classId) && e.subjectId === s.subjectId))) {
+    throw new RequestError('所选年级不开设该学科', 409)
   }
 }
 

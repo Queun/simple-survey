@@ -23,7 +23,9 @@ export default function TimetableGrid({ data, cell }: { data: Timetable, cell: C
         {rows.map((group, i) => <tr key={group.id} className="border-t">
           {i === 0 && <th scope="rowgroup" rowSpan={rows.length} className="hidden whitespace-nowrap bg-slate-50 px-2 sm:table-cell">{grade}</th>}
           <th scope="row" className="sticky left-0 whitespace-nowrap bg-white px-2 font-medium sm:static"><span className="mr-1 sm:hidden">{grade}</span>{group.name}</th>
-          {data.subjects.map(s => <td key={s.id} className="border-l px-2 py-1">
+          {data.subjects.map(s => group.excludedSubjectIds.includes(s.id)
+            ? <td key={s.id} className="border-l bg-slate-100 px-2 py-1 text-slate-500">不开设</td>
+            : <td key={s.id} className="border-l px-2 py-1">
             {cell(group, s, group.assignments.find(a => a.subjectId === s.id)?.teacher)}
           </td>)}
         </tr>)}

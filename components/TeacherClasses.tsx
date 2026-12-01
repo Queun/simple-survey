@@ -34,6 +34,8 @@ export default function TeacherClasses({ initial }: { initial: RegistrationData 
   }
 
   function choice(group: ClassRow, subject: Subject, owner?: Owner, mobile = false) {
+    if (group.excludedSubjectIds.includes(subject.id)) return <span key={subject.id}
+      className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-500">{subject.name} · 不开设</span>
     const mine = owner?.id === data.teacher.id
     const taken = !!owner && !mine
     const checked = selected.get(group.id)!.has(subject.id)

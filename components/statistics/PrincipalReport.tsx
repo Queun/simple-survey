@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { legacyNotice } from '@/lib/statistics-score'
 import type { PrincipalStatistics } from '@/lib/statistics'
 import { Table, cell, numCell, numberText, selectStyle } from './shared'
 import { box, heading, muted, tabStyle, ScoreValue, QuestionBars, compareValues } from './ReportViews'
@@ -58,6 +59,7 @@ export default function PrincipalReport({ data, subjectId, scopeKey }: { data: P
       dialog.current?.showModal()
     }
   }
+  if (data.legacyOnly) return <p className={box + ' p-4 text-sm'}>{legacyNotice}</p>
   const detailKey = [teacher?.id, scopeKey].join('-')
   return <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,42fr)_minmax(0,58fr)]">
     <section className={box + ' flex h-[clamp(26rem,55vh,48rem)] flex-col'}><div className={heading}>

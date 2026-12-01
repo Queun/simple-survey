@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs'
 import { Prisma } from '@prisma/client'
 import { prisma } from './prisma'
 import { RequestError } from './response'
+import { readExclusions } from './grade-subjects'
 import { phone as phoneFormat, slotKey, Slot } from './teacher-forms'
 
 const headers = ['姓名', '手机号', '年级', '班级', '学科']
@@ -68,6 +69,7 @@ async function applyRows(tx: Prisma.TransactionClient, schoolId: number, rows: R
     assignments: { select: { subjectId: true, teacherId: true } },
   } })
   const subjects = await tx.subject.findMany()
+  const exclusions = await readExclusions(tx, schoolId)
   const known = new Map(teachers.map(t => [t.phone, t]))
   const grades = new Set(classes.map(c => c.grade))
   const classIds = new Map(classes.map(c => [JSON.stringify([c.grade, c.name]), c.id]))
@@ -89,6 +91,7 @@ async function applyRows(tx: Prisma.TransactionClient, schoolId: number, rows: R
       if (!grades.has(r.grade)) reasons.push('年级不存在')
       if (!classId) reasons.push('班级不存在')
       if (!subjectId) reasons.push('学科不存在')
+      if (exclusions.some(e => e.grade === r.grade && e.subjectId === subjectId)) reasons.push('该年级不开设该学科')
       const duplicates = slotRows.get(names(r))
       if (duplicates && duplicates.length > 1) reasons.push('文件内班级学科重复')
       if (classId && subjectId) {

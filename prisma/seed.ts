@@ -67,6 +67,9 @@ async function seed() {
         },
         include: { classes: { orderBy: [{ gradeOrder: 'asc' }, { order: 'asc' }] } },
       })
+      const excludedGrades = stage === 'PRIMARY' ? stageGrades.PRIMARY.slice(0, 2) : []
+      const english = subjects.find(s => s.name === '英语')!
+      await tx.gradeSubjectExclusion.createMany({ data: excludedGrades.map(grade => ({ schoolId: school.id, grade, subjectId: english.id })) })
       const teachers = []
       for (let i = 0; i < 12; i++) {
         teachers.push(await tx.teacher.create({ data: {
@@ -78,7 +81,7 @@ async function seed() {
       for (const [i, group] of school.classes.entries()) {
         for (const [j, subject] of subjects.entries()) {
           const slot = i * subjects.length + j
-          if (slot % 17 === 0) continue
+          if (slot % 17 === 0 || (subject.id === english.id && excludedGrades.includes(group.grade))) continue
           await tx.teachingAssignment.create({ data: {
             classId: group.id, subjectId: subject.id, teacherId: teachers[subjectTeams[j][i % subjectTeams[j].length]].id,
           } })

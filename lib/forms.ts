@@ -16,6 +16,8 @@ export const periodForm = z.strictObject({
   name, startDate: schoolDay('start'), endDate: schoolDay('end'),
   subjectIds: z.array(id).min(1).refine(unique), isActive: z.boolean().default(true),
 }).refine(p => p.startDate <= p.endDate)
+// 第一版允许整数分值（包括负数）。历史选项按原量表读，新建题目仍沿用第二版校验。
+export const storedOptions = z.array(z.object({ label: z.string().min(1), score: z.int32() })).min(1)
 export const questionForm = z.strictObject({
   content: name, options: z.array(z.strictObject({ label: name, score: z.int32().nonnegative() }))
     .min(1).refine(options => options.some(o => o.score > 0)),

@@ -47,7 +47,8 @@ describe('学生匿名填报（演示种子库）', () => {
     const assigned = await classSurvey(request, ctx({ periodId: String(period.id), classId: String(classId) }))
     expect(assigned.status).toBe(200)
     const { subjects } = await assigned.json() as { subjects: { id: number, name: string, teacherName: string }[] }
-    expect(subjects).toHaveLength(4)
+    expect(subjects).toHaveLength(3)
+    expect(subjects.map(s => s.name)).not.toContain('英语')
     for (const subject of subjects) {
       expect(Object.keys(subject).sort()).toEqual(['id', 'name', 'teacherName'])
       expect(subject.teacherName).toMatch(/^\S{2,4}$/)
@@ -62,6 +63,20 @@ describe('学生匿名填报（演示种子库）', () => {
     otherSubject = excluded.id
     const teacher = await prisma.teacher.findFirstOrThrow({ where: { schoolId } })
     await prisma.teachingAssignment.create({ data: { classId, subjectId: otherSubject, teacherId: teacher.id } })
+  })
+
+  it('即使有残留的英语任课，未开设年级的问卷与提交也排除英语', async () => {
+    const { periodId, classId } = form
+    const english = await prisma.subject.findUniqueOrThrow({ where: { name: '英语' } })
+    const teacher = await prisma.teacher.findFirstOrThrow({ where: { schoolId } })
+    const slot = await prisma.teachingAssignment.create({ data: { classId, subjectId: english.id, teacherId: teacher.id } })
+    try {
+      const result = await classSurvey(request, ctx({ periodId: String(periodId), classId: String(classId) }))
+      expect((await result.json()).subjects.map((s: { name: string }) => s.name)).not.toContain('英语')
+      const extra = form.answers.filter(a => a.subjectId === form.answers[0].subjectId).map(a => ({ ...a, subjectId: english.id }))
+      expect((await post({ ...form, answers: [...form.answers, ...extra] })).status).toBe(400)
+      expect((await post(form)).status).toBe(200)
+    } finally { await prisma.teachingAssignment.delete({ where: { id: slot.id } }) }
   })
 
   it('公开学校和两级学生问卷都不返回登记口令', async () => {
@@ -79,7 +94,7 @@ describe('学生匿名填报（演示种子库）', () => {
   it('两级公开接口 → 完整提交 → 查库逐条核对；教师、学校和满分取自提交时的配置', async () => {
     const { periodId, classId, answers } = form
     const classCtx = ctx({ periodId: String(periodId), classId: String(classId) })
-    expect((await (await classSurvey(request, classCtx)).json()).subjects).toHaveLength(4)
+    expect((await (await classSurvey(request, classCtx)).json()).subjects).toHaveLength(3)
     const subjectId = answers[0].subjectId
     const assignment = await prisma.teachingAssignment.findUniqueOrThrow({ where: { classId_subjectId: { classId, subjectId } } })
     const substitute = await prisma.teacher.findFirstOrThrow({ where: { schoolId, id: { not: assignment.teacherId } } })
@@ -98,7 +113,7 @@ describe('学生匿名填报（演示种子库）', () => {
     const assignments = await prisma.teachingAssignment.findMany({ where: { classId } })
     const expected = answers.map(a => ({ ...a, teacherId: assignments.find(row => row.subjectId === a.subjectId)!.teacherId,
       maxScore: a.questionId === questionId ? 8 : 5 }))
-    expect(saved.answers).toHaveLength(20)
+    expect(saved.answers).toHaveLength(15)
     expect(saved.answers)
       .toEqual(expect.arrayContaining(expected.map(a => expect.objectContaining(a))))
     await prisma.teachingAssignment.update({ where: { id: assignment.id }, data: { teacherId: assignment.teacherId } })

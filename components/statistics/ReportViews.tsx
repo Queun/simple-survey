@@ -41,11 +41,11 @@ export function QuestionBars({ questions }: { questions: PrincipalStatistics['qu
   return <Bars rows={questions.map(q => ({ ...q, name: q.content }))} />
 }
 
-type Charts = Pick<PrincipalStatistics, 'grades' | 'gradeSubjects' | 'questions'> & { subjects: (Score & { id: number, name: string })[] }
+type Charts = { hasLegacyAnswers?: boolean, classes?: (Score & { id: number, grade: string, name: string })[] } & Pick<PrincipalStatistics, 'grades' | 'gradeSubjects' | 'questions'> & { subjects: (Score & { id: number, name: string })[] }
 export function Comparison({ data, change, includeQuestions }: { data: Charts, change: Change, includeQuestions: boolean }) {
   const [view, setView] = useState('学科均分')
   const [open, setOpen] = useState(true)
-  const views = ['学科均分', '年级均分', '年级 × 学科', ...(includeQuestions ? ['各题得分'] : [])]
+  const views = ['学科均分', '年级均分', '年级 × 学科', ...(data.hasLegacyAnswers ? ['班级均分'] : []), ...(includeQuestions ? ['各题得分'] : [])]
   let content: ReactNode
   if (view === '年级 × 学科') {
     content = <Table headers={['年级', ...data.subjects.map(s => s.name)]}>{data.grades.map(g =>
@@ -54,6 +54,7 @@ export function Comparison({ data, change, includeQuestions }: { data: Charts, c
           <button onClick={() => change({ grade: g.name, subjectId: s.subjectId })}><ScoreValue row={s} /> <small>· {s.count} 份</small></button>
         </td>)}</tr>)}</Table>
   } else if (view === '各题得分') content = <QuestionBars questions={data.questions} />
+  else if (view === '班级均分' && data.hasLegacyAnswers) content = <Bars rows={(data.classes ?? []).map(c => ({ ...c, name: c.grade + c.name }))} />
   else if (view === '年级均分') content = <Bars rows={data.grades.map(g => ({ ...g, id: g.name }))} select={r => change({ grade: r.name })} />
   else content = <Bars rows={data.subjects} select={r => change({ subjectId: Number(r.id) })} />
   return <section className={box}><div className={heading}><div className="flex flex-wrap items-center gap-3">

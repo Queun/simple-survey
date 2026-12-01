@@ -8,6 +8,8 @@ import { POST as register } from '@/app/api/teacher/register/route'
 import * as own from '@/app/api/teacher/classes/route'
 import { GET as adminSchools } from '@/app/api/admin/schools/route'
 import { GET as principalPeriods } from '@/app/api/principal/periods/route'
+import { PUT as setExclusions } from '@/app/api/management/schools/[schoolId]/grade-subjects/route'
+import { adminOverview, adminStatistics, principalStatistics } from '@/lib/statistics'
 import * as management from '@/app/api/management/schools/[schoolId]/teachers/route'
 import { POST as rotateCode } from '@/app/api/management/schools/[schoolId]/teachers/registration-code/route'
 import * as teacherItem from '@/app/api/management/schools/[schoolId]/teachers/[teacherId]/route'
@@ -199,11 +201,38 @@ describe('S3 种子学校教师采集', () => {
     assignments: await prisma.teachingAssignment.findMany({ where: { class: { schoolId } }, orderBy: { id: 'asc' } }),
   })
 
-  it('按模板导入，逐行列全错误且整体不写；修正后覆盖数从 94/100 到 96/100，复用已有教师', async () => {
+  it('年级设置拒绝跨校、整批报告占用冲突；问卷范围内的参与和覆盖分母排除未开科目', async () => {
+    const data = await list()
+    const english = data.subjects.find(s => s.name === '英语')!
+    const math = data.subjects.find(s => s.name === '数学')!
+    const period = await prisma.period.findFirstOrThrow()
+    const settings = (subjectId: number) => ['一年级', '二年级'].map(grade => ({ grade, subjectId }))
+    const save = (rows: ReturnType<typeof settings>, school: number) => setExclusions(req('PUT', rows, principal), ctx(school))
+    expect((await save([], otherSchool)).status).toBe(403)
+    expect((await save([], schoolId)).status).toBe(200)
+    expect((await save(settings(english.id), schoolId)).status).toBe(200)
+    const conflict = await save(settings(math.id), schoolId)
+    expect(conflict.status).toBe(409)
+    const { error } = await conflict.json()
+    for (const group of data.classes.filter(c => c.excludedSubjectIds.includes(english.id))) {
+      const owner = group.assignments.find(a => a.subjectId === math.id)
+      if (owner) expect(error).toContain(group.grade + group.name + ' · 数学 · ' + owner.teacher.name)
+    }
+    const { name, phone } = data.teachers.find(t => t.phone !== seedTeacher.phone)!
+    const token = cookie(await login(req('POST', { name, phone }, '', 'grade-subject-test')))
+    const slot = { classId: data.classes[0].id, subjectId: english.id }
+    expect((await own.PUT(req('PUT', { add: [slot], remove: [] }, token), ctx())).status).toBe(409)
+    expect((await assign(req('PUT', { ...slot, teacherId: data.teachers[0].id }, principal), ctx())).status).toBe(409)
+    expect(await adminOverview(period.id)).toMatchObject({ slots: 122 })
+    expect((await principalStatistics(schoolId, period.id, undefined, english.id)).school.classes).toBe(12)
+    expect((await adminStatistics(period.id, { subjectId: english.id })).overview.classes).toBe(18)
+  })
+
+  it('按模板导入，逐行列全错误且整体不写；修正后覆盖数从 87/92 到 89/92，复用已有教师', async () => {
     const before = await snapshot()
     const base = await list()
-    expect(base.classes.length * base.subjects.length).toBe(100)
-    expect(before.assignments.length).toBe(94)
+    expect(base.classes.reduce((n, c) => n + base.subjects.length - c.excludedSubjectIds.length, 0)).toBe(92)
+    expect(before.assignments.length).toBe(87)
     const book = await download('template')
     const sheet = book.worksheets[0]
     expect(sheet.getRow(1).values).toEqual([, '姓名', '手机号', '年级', '班级', '学科'])
@@ -229,18 +258,19 @@ describe('S3 种子学校教师采集', () => {
     for (const [i, cause] of ['不同姓名', '手机号格式', '其他学校', '其他教师', '文件内班级学科重复', '文件内班级学科重复', '已登记姓名不同', '学科不存在'].entries()) {
       expect(reasons[i + 1]).toContain(cause)
     }
+    for (const row of [8, 9]) expect(errors.find(e => e.row === row)?.reason).toContain('不开设')
     expect(await snapshot()).toEqual(before)
     const fixed = await download('template')
-    fixed.worksheets[0].addRows([good, [seedTeacher.name, Number(seedTeacher.phone), '一年级', '4班', '英语'], ['待分配', '13800000009']])
+    fixed.worksheets[0].addRows([good, [seedTeacher.name, Number(seedTeacher.phone), '二年级', '3班', '道德与法治'], ['待分配', '13800000009']])
     const res = await upload(fixed)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ rows: 3, createdTeachers: 2, addedAssignments: 2 })
     const after = await list()
-    expect(after.classes.reduce((n, c) => n + c.assignments.length, 0)).toBe(96)
+    expect(after.classes.reduce((n, c) => n + c.assignments.length, 0)).toBe(89)
     expect(after.teachers.find(t => t.phone === seedTeacher.phone)?.id).toBe(base.teachers.find(t => t.phone === seedTeacher.phone)?.id)
     const exported = await download('export')
     const state = await snapshot()
-    expect(exported.worksheets[0].rowCount).toBe(1 + 96 + 1)
+    expect(exported.worksheets[0].rowCount).toBe(1 + 89 + 1)
     expect((await upload(exported)).status).toBe(200)
     expect(await snapshot()).toEqual(state)
     // Reconstruct an empty timetable from the exported workbook as well.

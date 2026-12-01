@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { type GradeConfig, makeClasses } from './classes'
+import { type GradeConfig } from './classes'
 import { RequestError } from './response'
 
 export const classOrder = [{ gradeOrder: 'asc' }, { order: 'asc' }, { id: 'asc' }] satisfies Prisma.SchoolClassOrderByWithRelationInput[]
@@ -11,10 +11,16 @@ export const schoolSelect = {
 
 // Keep the IDs of matching classes. Removing an occupied class would lose its history.
 export async function syncClasses(tx: Prisma.TransactionClient, schoolId: number, grades: GradeConfig[]) {
-  const wanted = makeClasses(grades)
-  const existing = await tx.schoolClass.findMany({ where: { schoolId }, include: {
+  const existing = await tx.schoolClass.findMany({ where: { schoolId }, orderBy: classOrder, include: {
     _count: { select: { assignments: true, submissions: true } },
   } })
+  // 旧版可能有“9班”或自定义班名。编辑学科和学校信息时保留原班级，扩班时补空号。
+  const wanted = grades.flatMap(({ name: grade, classCount }, index) => {
+    const kept = existing.filter(c => c.grade === grade).slice(0, classCount).map(c => c.name)
+    const names = new Set(kept)
+    for (let n = 1; names.size < classCount; n++) names.add(n + '班')
+    return Array.from(names, (name, i) => ({ grade, name, gradeOrder: index + 1, order: i + 1 }))
+  })
   const key = (c: { grade: string, name: string }) => JSON.stringify([c.grade, c.name])
   const desired = new Set(wanted.map(key))
   const removed = existing.filter(c => !desired.has(key(c)))

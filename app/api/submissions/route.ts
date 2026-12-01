@@ -24,8 +24,8 @@ export function POST(req: NextRequest) {
         isActive: true, startDate: true, endDate: true, questions: { select: { id: true, options: true } },
       } })
       assertOpen(period)
-      const group = await tx.schoolClass.findUniqueOrThrow({ where: { id: classId }, select: { schoolId: true } })
-      const assignments = await tx.teachingAssignment.findMany({ where: assignedInPeriod(periodId, classId),
+      const group = await tx.schoolClass.findUniqueOrThrow({ where: { id: classId }, select: { id: true, schoolId: true, grade: true } })
+      const assignments = await tx.teachingAssignment.findMany({ where: assignedInPeriod(periodId, group),
         select: { subjectId: true, teacherId: true } })
       if (!assignments.length) throw new RequestError('本班暂未登记任课老师，请联系老师')
       if (!period.questions.length || answers.length !== assignments.length * period.questions.length) {

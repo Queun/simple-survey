@@ -41,6 +41,7 @@ model School {
   registrationCode String
   stage            Stage
   classes          SchoolClass[]
+  exclusions       GradeSubjectExclusion[]
   principals       User[]
   teachers         Teacher[]
   submissions      Submission[]
@@ -65,9 +66,20 @@ model Subject {
   id          Int                  @id @default(autoincrement())
   name        String               @unique
   order       Int
+  exclusions  GradeSubjectExclusion[]
   periods     PeriodSubject[]
   assignments TeachingAssignment[]
   answers     Answer[]
+}
+
+model GradeSubjectExclusion {
+  schoolId  Int
+  school    School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  grade     String
+  subjectId Int
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@id([schoolId, grade, subjectId])
 }
 
 model Period {
@@ -149,8 +161,8 @@ model Answer {
   question     Question   @relation(fields: [questionId], references: [id], onDelete: NoAction)
   subjectId    Int
   subject      Subject    @relation(fields: [subjectId], references: [id], onDelete: Restrict)
-  teacherId    Int
-  teacher      Teacher    @relation(fields: [teacherId], references: [id], onDelete: NoAction)
+  teacherId    Int?
+  teacher      Teacher?   @relation(fields: [teacherId], references: [id], onDelete: NoAction)
   score        Int
   maxScore     Int
 
