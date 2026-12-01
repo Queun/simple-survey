@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { type GradeConfig, stageGrades } from '@/lib/classes'
+import { GradeSubjectFields, useGradeSubjects } from './GradeSubjectSettings'
 import { X } from 'lucide-react'
 
 interface SchoolFormData {
@@ -23,6 +24,7 @@ interface SchoolFormProps {
 const stages = { PRIMARY: '小学', MIDDLE: '初中', HIGH: '高中' }
 
 export default function SchoolForm({ schoolId, initialData, onClose, onSuccess }: SchoolFormProps) {
+  const { settings, setSettings, error: settingsError } = useGradeSubjects(schoolId)
   const [formData, setFormData] = useState({
     name: initialData?.name ?? '', code: initialData?.code ?? '', stage: initialData?.stage ?? 'PRIMARY',
   })
@@ -57,7 +59,7 @@ export default function SchoolForm({ schoolId, initialData, onClose, onSuccess }
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, grades })
+        body: JSON.stringify({ ...formData, grades, exclusions: settings?.exclusions.filter(e => gradeNames.includes(e.grade)) })
       })
 
       if (!res.ok) {
@@ -170,13 +172,15 @@ export default function SchoolForm({ schoolId, initialData, onClose, onSuccess }
             </label>)}
           </div>
 
+          {schoolId && (settings ? <GradeSubjectFields settings={settings} grades={gradeNames} onChange={setSettings} />
+            : <p role="status">{settingsError || '正在读取年级学科…'}</p>)}
           {error && (
-            <div className="bg-red-50 text-red-600 text-sm p-3 rounded-md">{error}</div>
+            <div className="whitespace-pre-line bg-red-50 text-red-600 text-sm p-3 rounded-md">{error}</div>
           )}
 
           <div className="flex justify-end space-x-3 pt-4 border-t">
             <Button type="button" variant="outline" onClick={onClose} disabled={loading}>取消</Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || (!!schoolId && !settings)}>
               {loading ? '保存中...' : schoolId ? '保存' : '创建'}
             </Button>
           </div>

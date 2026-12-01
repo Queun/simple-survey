@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "demo:reset": "bash scripts/demo-reset.sh",
+    "import-v1": "node --import tsx scripts/import-v1.ts",
     "init-admin": "tsx scripts/init-admin.ts"
   },
   "dependencies": {

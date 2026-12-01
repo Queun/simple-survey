@@ -66,7 +66,7 @@ export function ExportPage({ role, selection }: { role: 'admin' | 'principal',
     <Title title="数据导出"><PeriodPicker {...selection} filters={filters} /></Title>
     <div className={panel}>
       <h2 className="text-lg font-semibold">{selection.period?.name ?? '选择要导出的调研期'}</h2>
-      <p>{principal ? '工作簿包含老师汇总、老师与班级明细、学科与年级汇总。' : selection.selectedSchoolId
+      <p>{principal ? '工作簿按学科和年级汇总。记录了任课老师的答案同时计入老师汇总与班级明细，旧版答卷可在班级和题目汇总中查看。' : selection.selectedSchoolId
         ? '工作簿包含本校概况、年级与学科、各班整体得分和各题得分。' : '工作簿包含全区及各校概况、各校学科和各题得分。'}</p>
       <p className="text-sm text-slate-600">受匿名保护的分数在 Excel 中留空。</p>
       {selection.period && <a className={buttonStyle} href={`/api/${role}/export?${filters}`}>下载 Excel</a>}

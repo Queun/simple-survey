@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
+import { PrincipalGradeSubjects } from './GradeSubjectSettings'
 import TimetableGrid from './TimetableGrid'
 import ConfirmDialog from './ConfirmDialog'
 import ClearAssignmentsDialog from './ClearAssignmentsDialog'
@@ -19,11 +20,14 @@ export default function TeacherManagement({ scope }: { scope: string }) {
     return () => { active = false }
   }, [url])
   if (!data) return <p role="status">{error || '正在读取教师名单…'}</p>
-  return <ManagementPanel url={url} data={data} reload={async () => setData(await readJson<ManagementData>(url))} />
+  return <ManagementPanel showGradeSettings={scope === 'mine'} url={url} data={data} reload={async () => setData(await readJson<ManagementData>(url))} />
 }
 
-export function ManagementPanel({ url, data, reload }: { url: string, data: ManagementData, reload: () => Promise<void> }) {
+export function ManagementPanel({ url, data, reload, showGradeSettings = false }: {
+  url: string, data: ManagementData, reload: () => Promise<void>, showGradeSettings?: boolean,
+}) {
   const [tab, setTab] = useState<'coverage' | 'roster'>('coverage')
+  const [showSettings, setShowSettings] = useState(false)
   const [search, setSearch] = useState('')
   const [assignedOnly, setAssignedOnly] = useState(false)
   const [showClearDialog, setShowClearDialog] = useState(false)
@@ -35,7 +39,7 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
   const [manualNotice, setManualNotice] = useState('')
   const [editingCell, setEditingCell] = useState('')
   const filled = data.classes.reduce((sum, c) => sum + c.assignments.length, 0)
-  const total = data.classes.length * data.subjects.length
+  const total = data.classes.reduce((sum, c) => sum + data.subjects.length - c.excludedSubjectIds.length, 0)
   const registerPath = '/teacher?school=' + encodeURIComponent(data.school.code)
   const matches = data.teachers.filter(t => (!assignedOnly || t._count.assignments > 0)
     && (t.name.includes(search.trim()) || t.phone.includes(search.trim())))
@@ -130,6 +134,10 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
         <Button variant="outline" disabled={busy} onClick={copyNotice}>复制登记通知</Button>
       </div>
     </header>
+    {showGradeSettings && <div>
+      <Button variant="outline" aria-expanded={showSettings} onClick={() => setShowSettings(!showSettings)}>年级学科设置</Button>
+      {showSettings && <PrincipalGradeSubjects schoolId={data.school.id} onSaved={reload} />}
+    </div>}
     {manualNotice && <textarea aria-label="教师登记通知" rows={5} className="w-full rounded border p-2 text-sm" readOnly value={manualNotice} onFocus={e => e.target.select()} />}
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-white p-3">
       <Button variant="outline" size="sm" asChild><a href={url + '/workbook?mode=template'} download>下载导入模板</a></Button>
