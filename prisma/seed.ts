@@ -7,16 +7,35 @@ import { makeClasses, stageGrades } from '../lib/classes'
 const db = new PrismaClient()
 const password = 'SchoolDemo2026'
 
+// 演示用的老师姓名（虚构）
+const teacherNames = [
+  ['王丽娟', '陈志强', '李晓燕', '张伟', '刘芳', '杨建华', '赵敏', '黄海燕', '周涛', '吴静', '徐红梅', '孙磊'],
+  ['马俊', '朱婷婷', '胡斌', '郭晓东', '林雪', '何鹏', '高丽', '罗明', '郑佳怡', '梁志远', '宋雨桐', '谢文杰'],
+]
+
+// 固定种子的伪随机数，保证每次重置后演示数据一样
+let state = 20261201
+function random() {
+  state = (state * 1103515245 + 12345) % 2147483648
+  return state / 2147483648
+}
+function gauss() {
+  return Math.sqrt(-2 * Math.log(random() || 1e-9)) * Math.cos(2 * Math.PI * random())
+}
+
 async function seedSubmissions(tx: Prisma.TransactionClient, periodId: number, questions: { id: number }[], scale: number[]) {
   const classes = await tx.schoolClass.findMany({ include: { assignments: true } })
   for (const group of classes) {
     if (!group.assignments.length) continue
-    const count = 4 + group.id % 5
+    // 每班 20 到 30 份，部分班级只有 1 到 2 份，用来演示“少于 3 份不显示得分”
+    const count = group.id % 9 === 0 ? 1 + group.id % 2 : 20 + Math.floor(random() * 11)
+    const classOffset = gauss() * 0.25
     for (let i = 0; i < count; i++) {
-      const answers = group.assignments.flatMap(slot => questions.map(q => {
-        const center = (slot.teacherId + group.id + q.id) % scale.length
-        const variation = Math.floor(Math.random() * 3) - 1
-        const index = Math.max(0, Math.min(scale.length - 1, center + variation))
+      const studentOffset = gauss() * 0.4
+      const answers = group.assignments.flatMap(slot => questions.map((q, qi) => {
+        // 每位老师有自己的水平，每道题、每个班略有差异
+        const level = 3.2 + ((slot.teacherId * 37) % 15) / 10 + classOffset + studentOffset + ((qi + slot.teacherId) % 3 - 1) * 0.3
+        const index = Math.max(0, Math.min(scale.length - 1, Math.round(level + gauss() * 0.5) - 1))
         return { teacherId: slot.teacherId, subjectId: slot.subjectId, questionId: q.id,
           score: scale[index], maxScore: scale[scale.length - 1] }
       }))
@@ -51,7 +70,7 @@ async function seed() {
       const teachers = []
       for (let i = 0; i < 12; i++) {
         teachers.push(await tx.teacher.create({ data: {
-          schoolId: school.id, name: `示例教师${i + 1}`, phone: `199000${index}${String(i + 1).padStart(4, '0')}`, source: 'IMPORT',
+          schoolId: school.id, name: teacherNames[index][i], phone: `199000${index}${String(i + 1).padStart(4, '0')}`, source: 'IMPORT',
         } }))
       }
       for (const [i, group] of school.classes.entries()) {
@@ -65,11 +84,11 @@ async function seed() {
       }
     }
     const now = Date.now()
-    const options = ['很少', '偶尔', '有时', '经常', '总是'].map((label, i) => ({ label, score: i + 1 }))
+    const options = ['非常不同意', '不同意', '一般', '同意', '非常同意'].map((label, i) => ({ label, score: i + 1 }))
     const created = await tx.period.create({ data: {
-      name: '教学反馈调研', startDate: new Date(now - 86400000), endDate: new Date(now + 30 * 86400000),
+      name: '2026 秋季学期学生评教', startDate: new Date(now - 86400000), endDate: new Date(now + 30 * 86400000),
       subjects: { create: subjects.map(s => ({ subjectId: s.id })) },
-      questions: { create: ['老师讲解清楚。', '老师鼓励我提问。', '老师给我练习的机会。', '老师及时反馈作业。', '老师尊重我的想法。']
+      questions: { create: ['老师上课讲得清楚，我能听懂。', '老师鼓励我们提问和发言。', '老师布置的作业量合适。', '老师会认真批改作业，并告诉我哪里需要改进。', '老师关心我们，对同学公平。']
         .map((content, i) => ({ order: i + 1, content, options })) },
     }, include: { questions: { select: { id: true } } } })
     if (process.env.SEED_SUBMISSIONS === '1') {
@@ -78,7 +97,7 @@ async function seed() {
     return created
   }, { timeout: 30000 })
   console.log(`管理员 admin；校长 principal1、principal2。演示密码 ${password}`)
-  console.log(`学生问卷 http://localhost:3000/survey/${period.id}`)
+  console.log(`学生问卷 /survey/${period.id}`)
   const schools = await db.school.findMany({ select: { name: true, registrationCode: true }, orderBy: { id: 'asc' } })
   for (const school of schools) console.log(`${school.name}登记口令：${school.registrationCode}`)
 }
