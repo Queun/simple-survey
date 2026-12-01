@@ -9,6 +9,6 @@ export const GET = withAuth('PRINCIPAL', async (req, user) => {
   const params = query(req, schoolReportQuery)
   const { period } = await reportingPeriods(params.periodId)
   if (!period) throw new RequestError('请先选择调研期')
-  const data = await principalStatistics(user.schoolId!, period.id, params.grade)
+  const data = await principalStatistics(user.schoolId!, period.id, params.grade, params.subjectId)
   return downloadWorkbook(principalWorkbook(data), `principal-${period.id}`)
 }, { hasQuery: true })

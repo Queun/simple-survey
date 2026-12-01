@@ -24,7 +24,7 @@ function gauss() {
 }
 
 async function seedSubmissions(tx: Prisma.TransactionClient, periodId: number, questions: { id: number }[], scale: number[]) {
-  const classes = await tx.schoolClass.findMany({ include: { assignments: true } })
+  const classes = await tx.schoolClass.findMany({ orderBy: { id: 'asc' }, include: { assignments: { orderBy: { subjectId: 'asc' } } } })
   for (const group of classes) {
     if (!group.assignments.length) continue
     // 每班 20 到 30 份，部分班级只有 1 到 2 份，用来演示“少于 3 份不显示得分”
@@ -73,12 +73,14 @@ async function seed() {
           schoolId: school.id, name: teacherNames[index][i], phone: `199000${index}${String(i + 1).padStart(4, '0')}`, source: 'IMPORT',
         } }))
       }
+      // 两位主科教师分别兼教道法、科学，其余教师各任一科。
+      const subjectTeams = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9, 3], [10, 11, 0]]
       for (const [i, group] of school.classes.entries()) {
         for (const [j, subject] of subjects.entries()) {
           const slot = i * subjects.length + j
           if (slot % 17 === 0) continue
           await tx.teachingAssignment.create({ data: {
-            classId: group.id, subjectId: subject.id, teacherId: teachers[slot % teachers.length].id,
+            classId: group.id, subjectId: subject.id, teacherId: teachers[subjectTeams[j][i % subjectTeams[j].length]].id,
           } })
         }
       }
@@ -90,7 +92,7 @@ async function seed() {
       subjects: { create: subjects.map(s => ({ subjectId: s.id })) },
       questions: { create: ['老师上课讲得清楚，我能听懂。', '老师鼓励我们提问和发言。', '老师布置的作业量合适。', '老师会认真批改作业，并告诉我哪里需要改进。', '老师关心我们，对同学公平。']
         .map((content, i) => ({ order: i + 1, content, options })) },
-    }, include: { questions: { select: { id: true } } } })
+    }, include: { questions: { orderBy: { order: 'asc' }, select: { id: true } } } })
     if (process.env.SEED_SUBMISSIONS === '1') {
       await seedSubmissions(tx, created.id, created.questions, options.map(o => o.score))
     }

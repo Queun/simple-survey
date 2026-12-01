@@ -17,7 +17,8 @@ export async function pageScope(role: 'ADMIN' | 'PRINCIPAL', params: Awaited<Rep
   if (!query.success) notFound()
   try {
     return { ...await reportingPeriods(query.data.periodId), schoolId: user.schoolId,
-      grade: typeof params.grade === 'string' ? params.grade : undefined }
+      grade: query.data.grade, subjectId: query.data.subjectId,
+      selectedSchoolId: 'schoolId' in query.data ? Number(query.data.schoolId) : undefined }
   } catch (error) {
     if (error instanceof RequestError && error.status === 404) notFound()
     throw error

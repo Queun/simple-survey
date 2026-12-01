@@ -9,6 +9,6 @@ export const GET = withAuth('ADMIN', async (req) => {
   const params = query(req, reportQuery)
   const { period } = await reportingPeriods(params.periodId)
   if (!period) throw new RequestError('请先选择调研期')
-  const data = await adminStatistics(period.id)
+  const data = await adminStatistics(period.id, params)
   return downloadWorkbook(adminWorkbook(data), `admin-${period.id}`)
 }, { hasQuery: true })

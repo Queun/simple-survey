@@ -2,31 +2,29 @@ import { Prisma } from '@prisma/client'
 import { prisma } from './prisma'
 import { RequestError } from './response'
 import { classOrder } from './schools'
-
-export const MIN_SUBMISSIONS = 3
+import { MIN_SUBMISSIONS, type Score } from './statistics-score'
 type Db = Prisma.TransactionClient
-type Scope = { periodId: number | null, schoolId?: number, grade?: string }
+type Scope = { periodId: number | null, schoolId?: number, grade?: string, subjectId?: number }
 const columns = {
   all: Prisma.sql`0 + 0`, school: Prisma.sql`s.schoolId`, grade: Prisma.sql`c.grade`,
   subject: Prisma.sql`a.subjectId`, teacher: Prisma.sql`a.teacherId`,
   group: Prisma.sql`s.classId`, question: Prisma.sql`a.questionId`,
 }
 type Dimension = keyof typeof columns
-type Score = { count: number, mean: number | null }
-type Distribution = Score & { median: number | null, highest: number | null, lowest: number | null }
-const noScore: Score = { count: 0, mean: null }
-const noDistribution: Distribution = { ...noScore, median: null, highest: null, lowest: null }
+type Distribution = Score & { median?: number, highest?: number, lowest?: number }
+const noScore: Score = { count: 0 }
+const noDistribution: Distribution = { count: 0 }
 type Key = number | bigint | string
-type Bucket<T> = Omit<T, 'count'> & { k1: Key, k2: Key, count: bigint }
+type Bucket = { k1: Key, k2: Key, k3: Key, count: bigint, mean: number | null }
 
-function lookup<Row extends { k1: Key, k2: Key }, Value>(rows: Row[], empty: Value, read: (row: Row) => Value) {
-  const key = (first: Key, second: Key) => JSON.stringify([String(first), String(second)])
-  const index = new Map(rows.map(row => [key(row.k1, row.k2), read(row)]))
-  return (first: Key = 0, second: Key = 0) => index.get(key(first, second)) ?? empty
+function lookup<Row extends Bucket, Value>(rows: Row[], empty: Value, read: (row: Row) => Value) {
+  const key = (a: Key, b: Key, c: Key) => JSON.stringify([String(a), String(b), String(c)])
+  const index = new Map(rows.map(row => [key(row.k1, row.k2, row.k3), read(row)]))
+  return (a: Key = 0, b: Key = 0, c: Key = 0) => index.get(key(a, b, c)) ?? empty
 }
 
-function readScore(row: Bucket<Score>): Score {
-  return { count: Number(row.count), mean: row.mean }
+function readScore(row: Bucket): Score {
+  return row.mean === null ? { count: Number(row.count) } : { count: Number(row.count), mean: row.mean }
 }
 
 function source(scope: Scope) {
@@ -35,38 +33,39 @@ function source(scope: Scope) {
     LEFT JOIN Answer a ON a.submissionId = s.id
     WHERE s.periodId = ${scope.periodId}
     ${scope.schoolId === undefined ? Prisma.empty : Prisma.sql`AND s.schoolId = ${scope.schoolId}`}
-    ${scope.grade === undefined ? Prisma.empty : Prisma.sql`AND c.grade = ${scope.grade}`}`
+    ${scope.grade === undefined ? Prisma.empty : Prisma.sql`AND c.grade = ${scope.grade}`}
+    ${scope.subjectId === undefined ? Prisma.empty : Prisma.sql`AND a.subjectId = ${scope.subjectId}`}`
 }
 const percent = Prisma.sql`100.0 * a.score / a.maxScore`
 
-async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', admin = false) {
-  const rows = await db.$queryRaw<Bucket<Score>[]>(Prisma.sql`
-    SELECT ${columns[first]} AS k1, ${columns[second]} AS k2, COUNT(DISTINCT s.id) AS count,
+async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', admin = false, third: Dimension = 'all') {
+  const rows = await db.$queryRaw<Bucket[]>(Prisma.sql`
+    SELECT ${columns[first]} AS k1, ${columns[second]} AS k2, ${columns[third]} AS k3, COUNT(DISTINCT s.id) AS count,
       CASE WHEN COUNT(DISTINCT s.id) >= ${MIN_SUBMISSIONS}
         ${admin ? Prisma.sql`AND COUNT(DISTINCT a.teacherId) > 1` : Prisma.empty}
         THEN ROUND(AVG(${percent}), 1) END AS mean
-    ${source(scope)} GROUP BY k1, k2`)
+    ${source(scope)} GROUP BY k1, k2, k3`)
   return lookup(rows, noScore, readScore)
 }
 
 // The mean weights individual answers. The percentile and extremes weight each questionnaire once.
-async function distributions(db: Db, scope: Scope, second: Dimension = 'all') {
-  const rows = await db.$queryRaw<Bucket<Distribution>[]>(Prisma.sql`
+async function distributions(db: Db, scope: Scope, second: Dimension = 'all', third: Dimension = 'all') {
+  const rows = await db.$queryRaw<(Bucket & { median: number, highest: number, lowest: number })[]>(Prisma.sql`
     WITH papers AS (
-      SELECT a.teacherId AS k1, ${columns[second]} AS k2, s.id,
+      SELECT a.teacherId AS k1, ${columns[second]} AS k2, ${columns[third]} AS k3, s.id,
         SUM(${percent}) AS total, COUNT(a.id) AS answers, AVG(${percent}) AS value
-      ${source(scope)} AND a.id IS NOT NULL GROUP BY k1, k2, s.id
+      ${source(scope)} AND a.id IS NOT NULL GROUP BY k1, k2, k3, s.id
     ), ranked AS (
-      SELECT *, ROW_NUMBER() OVER (PARTITION BY k1,k2 ORDER BY value,id) AS position,
-        COUNT(*) OVER (PARTITION BY k1,k2) AS n FROM papers
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY k1,k2,k3 ORDER BY value,id) AS position,
+        COUNT(*) OVER (PARTITION BY k1,k2,k3) AS n FROM papers
     )
-    SELECT k1,k2, COUNT(*) AS count,
+    SELECT k1,k2,k3, COUNT(*) AS count,
       CASE WHEN COUNT(*) >= ${MIN_SUBMISSIONS} THEN ROUND(SUM(total)/SUM(answers),1) END AS mean,
       CASE WHEN COUNT(*) >= ${MIN_SUBMISSIONS} THEN ROUND(AVG(CASE WHEN position IN ((n+1)/2,(n+2)/2) THEN value END),1) END AS median,
       CASE WHEN COUNT(*) >= ${MIN_SUBMISSIONS} THEN ROUND(MAX(value),1) END AS highest,
       CASE WHEN COUNT(*) >= ${MIN_SUBMISSIONS} THEN ROUND(MIN(value),1) END AS lowest
-    FROM ranked GROUP BY k1,k2`)
-  return lookup(rows, noDistribution, row => ({
+    FROM ranked GROUP BY k1,k2,k3`)
+  return lookup(rows, noDistribution, (row): Distribution => row.mean === null ? readScore(row) : ({
     ...readScore(row), median: row.median, highest: row.highest, lowest: row.lowest,
   }))
 }
@@ -105,59 +104,93 @@ export function principalOverview(schoolId: number, periodId: number | null) {
   return prisma.$transaction(tx => overview(tx, schoolId, periodId))
 }
 
-export function principalStatistics(schoolId: number, periodId: number, grade?: string) {
-  return prisma.$transaction(async db => {
-    const scope = { schoolId, periodId, grade }
-    const school = await overview(db, schoolId, periodId)
-    const allClasses = await db.schoolClass.findMany({ where: { schoolId }, orderBy: classOrder,
-      select: { id: true, grade: true, name: true } })
-    const gradeNames = [...new Set(allClasses.map(c => c.grade))]
-    const groups = allClasses.filter(c => grade === undefined || grade === c.grade)
-    const subjects = await periodSubjects(db, scope)
-    const teachers = await db.teacher.findMany({ where: { schoolId }, select: { id: true, name: true },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }] })
-    const questions = await db.question.findMany({ where: { periodId }, orderBy: { order: 'asc' },
-      select: { id: true, content: true, order: true } })
+async function reportDimensions(db: Db, scope: Scope & { periodId: number }) {
+  const allClasses = await db.schoolClass.findMany({ where: { schoolId: scope.schoolId }, orderBy: classOrder,
+    select: { id: true, schoolId: true, grade: true, name: true } })
+  const allSubjects = await periodSubjects(db, scope)
+  const groups = allClasses.filter(c => !scope.grade || c.grade === scope.grade)
+  const subjects = allSubjects.filter(s => !scope.subjectId || s.id === scope.subjectId)
+  const questions = await db.question.findMany({ where: { periodId: scope.periodId }, orderBy: { order: 'asc' },
+    select: { id: true, content: true, order: true } })
+  return { groups, subjects, questions, options: { grades: [...new Set(allClasses.map(c => c.grade))], subjects: allSubjects } }
+}
 
-    // Include both today's timetable and the teachers recorded before reassignment.
+type Dimensions = Awaited<ReturnType<typeof reportDimensions>>
+
+async function comparisons(db: Db, scope: Scope, dims: Dimensions, admin: boolean) {
+  const grades = [...new Set(dims.groups.map(c => c.grade))]
+  const byGrade = await scores(db, scope, 'grade', 'all', admin)
+  const bySubject = await scores(db, scope, 'subject', 'all', admin)
+  const byGradeSubject = await scores(db, scope, 'grade', 'subject', admin)
+  return {
+    grades: grades.map(name => ({ name, ...byGrade(name) })),
+    subjects: dims.subjects.map(s => ({ ...s, ...bySubject(s.id) })),
+    gradeSubjects: grades.flatMap(grade => dims.subjects.map(s => ({
+      grade, subjectId: s.id, subject: s.name, ...byGradeSubject(grade, s.id),
+    }))),
+  }
+}
+
+async function questionScores(db: Db, scope: Scope, dims: Dimensions, admin: boolean) {
+  const byQuestion = await scores(db, scope, 'question', 'all', admin)
+  return dims.questions.map(q => ({ ...q, ...byQuestion(q.id) }))
+}
+
+export function principalStatistics(schoolId: number, periodId: number, grade?: string, subjectId?: number) {
+  return prisma.$transaction(async db => {
+    const scope = { schoolId, periodId, grade, subjectId }
+    const detailScope = { schoolId, periodId, grade }
+    const dims = await reportDimensions(db, scope)
+    const school = await db.school.findUniqueOrThrow({ where: { id: schoolId }, select: { name: true } })
+    const roster = await db.teacher.findMany({ where: { schoolId }, select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }] })
+
+    // Union current slots with historical answer attribution, including zero-paper assignments.
     const slots = await db.$queryRaw<{ teacherId: bigint, classId: bigint, subjectId: bigint }[]>(Prisma.sql`
       SELECT t.teacherId, t.classId, t.subjectId FROM TeachingAssignment t
       JOIN SchoolClass c ON c.id = t.classId JOIN PeriodSubject ps ON ps.subjectId = t.subjectId
       WHERE c.schoolId = ${schoolId} AND ps.periodId = ${periodId}
       ${grade === undefined ? Prisma.empty : Prisma.sql`AND c.grade = ${grade}`}
-      UNION SELECT a.teacherId, s.classId, a.subjectId ${source(scope)} AND a.id IS NOT NULL`)
-    const assignments = new Map<number, { groups: Set<number>, subjects: Set<number> }>()
+      UNION SELECT a.teacherId, s.classId, a.subjectId ${source(detailScope)} AND a.id IS NOT NULL`)
+    const assignments = new Map<number, Map<number, Set<number>>>()
     for (const row of slots) {
-      const id = Number(row.teacherId)
-      const entry = assignments.get(id) ?? { groups: new Set<number>(), subjects: new Set<number>() }
-      entry.groups.add(Number(row.classId))
-      entry.subjects.add(Number(row.subjectId))
+      const id = Number(row.teacherId), sub = Number(row.subjectId)
+      const entry = assignments.get(id) ?? new Map<number, Set<number>>()
+      const classes = entry.get(sub) ?? new Set<number>()
+      classes.add(Number(row.classId))
+      entry.set(sub, classes)
       assignments.set(id, entry)
     }
-
-    const byGrade = await scores(db, { schoolId, periodId }, 'grade')
-    const bySubject = await scores(db, scope, 'subject')
-    const byGradeSubject = await scores(db, scope, 'grade', 'subject')
-    const byTeacher = await distributions(db, scope)
-    const byTeacherSubject = await distributions(db, scope, 'subject')
-    const byTeacherClass = await distributions(db, scope, 'group')
-    const byTeacherQuestion = await scores(db, scope, 'teacher', 'question')
-    const visibleTeachers = teachers.filter(t => grade === undefined || assignments.has(t.id))
-    const teacherRows = visibleTeachers.map(t => {
-      const assigned = assignments.get(t.id)
-      return { ...t, ...byTeacher(t.id), subjects: subjects.filter(s => assigned?.subjects.has(s.id)).map(s => s.name),
-        classes: groups.filter(c => assigned?.groups.has(c.id)).map(c => ({ ...c, ...byTeacherClass(t.id, c.id) })),
-        questions: questions.map(q => ({ ...q, ...byTeacherQuestion(t.id, q.id) })),
-      }
-    }).sort(byMean)
-    return { school, grades: gradeNames.map(name => ({ name, ...byGrade(name) })),
-      subjects: subjects.map(s => ({ ...s, ...bySubject(s.id),
-        teachers: visibleTeachers.filter(t => assignments.get(t.id)?.subjects.has(s.id))
-          .map(t => ({ ...t, ...byTeacherSubject(t.id, s.id) })).sort(byMean),
-      })), teachers: teacherRows,
-      gradeSubjects: gradeNames.filter(name => grade === undefined || name === grade)
-        .flatMap(name => subjects.map(s => ({ grade: name, subject: s.name, ...byGradeSubject(name, s.id) }))),
-    }
+    const byTeacher = await distributions(db, detailScope)
+    const bySubject = await distributions(db, detailScope, 'subject')
+    const byClass = await distributions(db, detailScope, 'subject', 'group')
+    const byQuestion = await scores(db, detailScope, 'teacher', 'question')
+    const bySubjectQuestion = await scores(db, detailScope, 'teacher', 'subject', false, 'question')
+    const teachers = roster.filter(t => subjectId ? assignments.get(t.id)?.has(subjectId) : !grade || assignments.has(t.id))
+      .map(t => {
+        const subjects = dims.options.subjects.filter(s => assignments.get(t.id)?.has(s.id)).map(s => ({
+          subjectId: s.id, name: s.name, ...bySubject(t.id, s.id),
+          classes: dims.groups.filter(c => assignments.get(t.id)?.get(s.id)?.has(c.id)).map(c => ({
+            id: c.id, grade: c.grade, name: c.name, subjectId: s.id, subject: s.name, ...byClass(t.id, s.id, c.id),
+          })),
+          questions: dims.questions.map(q => ({ ...q, ...bySubjectQuestion(t.id, s.id, q.id) })),
+        }))
+        const all = { ...byTeacher(t.id), classes: subjects.flatMap(s => s.classes),
+          questions: dims.questions.map(q => ({ ...q, ...byQuestion(t.id, q.id) })) }
+        const current = subjects.find(s => s.subjectId === subjectId) ?? all
+        return { ...t, ...(subjectId ? bySubject(t.id, subjectId) : byTeacher(t.id)),
+          classes: current.classes, questions: current.questions, subjects, all }
+      }).sort(byMean)
+    const total = await scores(db, scope, 'all')
+    const classes = await scores(db, scope, 'group')
+    const charts = await comparisons(db, scope, dims, false)
+    return { kind: 'principal' as const, options: dims.options,
+      school: { ...school, ...total(), classes: dims.groups.length, participating: dims.groups.filter(c => classes(c.id).count).length,
+        teachers: teachers.filter(t => t.count > 0).length },
+      ...charts, subjects: charts.subjects.map(sub => ({ ...sub,
+        teachers: teachers.filter(t => assignments.get(t.id)?.has(sub.id))
+          .map(t => ({ id: t.id, name: t.name, ...bySubject(t.id, sub.id) })).sort(byMean),
+      })), questions: await questionScores(db, scope, dims, false), teachers }
   })
 }
 
@@ -177,19 +210,32 @@ export function adminOverview(periodId: number | null) {
   return prisma.$transaction(tx => platformOverview(tx, periodId))
 }
 
-export function adminStatistics(periodId: number) {
+export function adminStatistics(periodId: number, filters: { schoolId?: number, grade?: string, subjectId?: number } = {}) {
   return prisma.$transaction(async db => {
-    const scope = { periodId }
+    const scope = { ...filters, periodId }
     const schools = await db.school.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })
-    const subjects = await periodSubjects(db, scope)
+    const school = schools.find(s => s.id === scope.schoolId)
+    if (scope.schoolId !== undefined && !school) throw new RequestError('学校不存在', 404)
+    const dims = await reportDimensions(db, scope)
+    const byClass = await scores(db, scope, 'group', 'all', true)
+    const total = await scores(db, scope, 'all', 'all', true)
+    const classes = dims.groups.map(c => ({ ...c, ...byClass(c.id) }))
+    const overview = { ...total(), participating: classes.filter(c => c.count > 0).length, classes: classes.length }
+    const shared = { options: { ...dims.options, schools }, overview, questions: await questionScores(db, scope, dims, true) }
+    if (school) {
+      return { ...shared, kind: 'school' as const, school, classes, ...await comparisons(db, scope, dims, true) }
+    }
     const bySchool = await scores(db, scope, 'school', 'all', true)
     const bySubject = await scores(db, scope, 'school', 'subject', true)
-    const participation = await db.$queryRaw<{ schoolId: bigint, count: bigint }[]>`
-      SELECT schoolId, COUNT(DISTINCT classId) AS count FROM Submission WHERE periodId = ${periodId} GROUP BY schoolId`
-    const classCounts = new Map(participation.map(r => [Number(r.schoolId), Number(r.count)]))
-    return { schools: schools.map(s => ({ ...s, ...bySchool(s.id), participating: classCounts.get(s.id) ?? 0,
-      subjects: subjects.map(sub => ({ ...sub, ...bySubject(s.id, sub.id) })),
-    })), subjects }
+    const byQuestion = await scores(db, scope, 'school', 'question', true)
+    return { ...shared, kind: 'district' as const, subjects: dims.subjects,
+      schools: schools.map(s => {
+        const groups = classes.filter(c => c.schoolId === s.id)
+        return { ...s, ...bySchool(s.id), participating: groups.filter(c => c.count > 0).length, classes: groups.length,
+          subjects: dims.subjects.map(sub => ({ ...sub, ...bySubject(s.id, sub.id) })),
+          questions: dims.questions.map(q => ({ ...q, ...byQuestion(s.id, q.id) })),
+        }
+      }) }
   })
 }
 
