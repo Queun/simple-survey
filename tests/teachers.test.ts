@@ -32,7 +32,7 @@ function cookie(res: Response) {
 describe('S3 种子学校教师采集', () => {
   let principal: string, admin: string, schoolId: number, otherSchool: number, otherCode: string
   const account = { name: '自助登记', phone: '13800000001' }
-  const seedTeacher = { name: '示例教师1', phone: '19900000001' }
+  const seedTeacher = { name: '王丽娟', phone: '19900000001' }
   const list = async () => {
     const res = await management.GET(req('GET', undefined, principal), ctx())
     expect(res.status).toBe(200)
@@ -213,7 +213,7 @@ describe('S3 种子学校教师采集', () => {
       ['同号甲', '13800000006', '七年级', '9班', '不存在'],
       ['同号乙', '13800000006'],
       ['坏号码', '12345'],
-      ['示例教师1', '19900010001'],
+      ['马俊', '19900010001'],
       ['新老师', '13800000007', '一年级', '1班', '数学'],
       ['文件重复', '13800000008', '一年级', '4班', '英语'],
       ['文件重复', '13800000008', '一年级', '4班', '英语'],

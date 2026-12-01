@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "demo:reset": "bash scripts/demo-reset.sh",
+    "init-admin": "tsx scripts/init-admin.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

@@ -30,7 +30,7 @@ describe('学生匿名填报（演示种子库）', () => {
     const response = await survey(request, ctx({ periodId: String(period.id) }))
     expect(response.status).toBe(200)
     const info = await response.json()
-    expect(JSON.stringify(info)).not.toMatch(/teacher|phone|示例教师/i)
+    expect(JSON.stringify(info)).not.toMatch(/teacher|phone|王丽娟|马俊/i)
     const school = info.schools.find((s: { name: string }) => s.name === '晨光小学')
     schoolId = school.id
     const classId = school.grades[0].classes[0].id
@@ -40,7 +40,7 @@ describe('学生匿名填报（演示种子库）', () => {
     expect(subjects).toHaveLength(4)
     for (const subject of subjects) {
       expect(Object.keys(subject).sort()).toEqual(['id', 'name', 'teacherName'])
-      expect(subject.teacherName).toMatch(/^示例教师/)
+      expect(subject.teacherName).toMatch(/^\S{2,4}$/)
     }
     const answers = subjects.flatMap(s => info.questions.map((q: { id: number, options: { score: number }[] }) =>
       ({ subjectId: s.id, questionId: q.id, score: q.options[0].score })))
