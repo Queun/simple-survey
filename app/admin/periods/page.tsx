@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import PeriodForm from '@/components/PeriodForm'
 import { LinkGeneratorModal } from '@/components/LinkGeneratorModal'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { readJson } from '@/components/teacher-data'
 import { Button } from '@/components/ui/button'
 import { Plus, Edit, Power, Calendar, Users, Link as LinkIcon, Trash2 } from 'lucide-react'
 
@@ -22,7 +24,9 @@ interface Period {
 
 export default function PeriodsPage() {
   const [periods, setPeriods] = useState<Period[]>([])
+  const [deleting, setDeleting] = useState<Period | null>(null)
   const [loading, setLoading] = useState(true)
+  const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showLinkGenerator, setShowLinkGenerator] = useState<number | null>(null)
@@ -53,6 +57,7 @@ export default function PeriodsPage() {
   }
 
   async function togglePeriodStatus(periodId: number, currentStatus: boolean) {
+    setActionError('')
     try {
 
       const res = await fetch(`/api/admin/periods/${periodId}`, {
@@ -72,33 +77,13 @@ export default function PeriodsPage() {
       fetchPeriods()
     } catch (err) {
       console.error('Error toggling period:', err)
-      alert('切换状态失败')
+      setActionError('切换状态失败')
     }
   }
 
   async function handleDeletePeriod(periodId: number) {
-    if (!confirm('确定要删除这个调研期吗？\n\n这将同时：\n• 删除该期数的所有题目\n• 删除该期数的所有提交数据\n\n此操作不可撤销！')) {
-      return
-    }
-
-    try {
-
-      const res = await fetch(`/api/admin/periods/${periodId}`, {
-        method: 'DELETE'
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to delete period')
-      }
-
-      alert('删除成功')
-      fetchPeriods()
-    } catch (err) {
-      console.error('Error deleting period:', err)
-      alert(err instanceof Error ? err.message : '删除失败')
-    }
+    await readJson(`/api/admin/periods/${periodId}`, { method: 'DELETE' })
+    await fetchPeriods()
   }
 
   // 日期输入框要的是北京时间的 YYYY-MM-DD
@@ -118,10 +103,18 @@ export default function PeriodsPage() {
   return (
     <>
       <div className="space-y-6">
+        {deleting && <ConfirmDialog title="删除调研期" confirmLabel="确认删除" destructive
+          onConfirm={() => handleDeletePeriod(deleting.id)} onClose={() => setDeleting(null)}>
+          <p>删除“{deleting.name}”将一并删除以下数据，操作无法撤销。</p>
+          <ul className="list-disc pl-5">
+            <li>本调研期的所有题目</li>
+            <li>本调研期的所有提交数据</li>
+          </ul>
+        </ConfirmDialog>}
         {/* 页面标题和操作 */}
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-3xl font-bold text-gray-900">期数管理</h2>
+            <h2 className="text-3xl font-bold text-gray-900">调研期管理</h2>
             <p className="mt-2 text-gray-600">创建和管理调研期，配置学科和题目</p>
           </div>
           <Button
@@ -133,7 +126,9 @@ export default function PeriodsPage() {
           </Button>
         </div>
 
-        {/* 期数列表 */}
+        {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+
+        {/* 调研期列表 */}
         {loading ? (
           <div className="text-center py-12">
             <div className="text-lg text-gray-600">加载中...</div>
@@ -204,7 +199,7 @@ export default function PeriodsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => handleDeletePeriod(period.id)}
+                        onClick={() => setDeleting(period)}
                         className="flex items-center space-x-2 text-red-600 hover:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -262,7 +257,7 @@ export default function PeriodsPage() {
           </div>
         )}
 
-        {/* 创建期数模态框 */}
+        {/* 创建调研期模态框 */}
         {(showCreateModal || editing) && (
           <PeriodForm
             periodId={editing?.id}

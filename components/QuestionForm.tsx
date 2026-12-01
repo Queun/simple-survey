@@ -56,10 +56,6 @@ export default function QuestionForm({ periodId, questionId, initialData, onClos
   }
 
   function handleRemoveOption(index: number) {
-    if (formData.options.length <= 1) {
-      alert('至少需要保留一个选项')
-      return
-    }
     setFormData({
       ...formData,
       options: formData.options.filter((_, i) => i !== index)
@@ -199,8 +195,10 @@ export default function QuestionForm({ periodId, questionId, initialData, onClos
                   </div>
                   <button
                     type="button"
+                    disabled={formData.options.length <= 1}
+                    aria-label={`删除选项 ${idx + 1}`}
                     onClick={() => handleRemoveOption(idx)}
-                    className="text-red-500 hover:text-red-700 p-1"
+                    className="text-red-500 hover:text-red-700 p-1 disabled:opacity-30"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

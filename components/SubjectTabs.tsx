@@ -1,6 +1,7 @@
 'use client'
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatTeacherName } from '@/lib/teacher-name'
 import type { ClassSubject } from '@/lib/survey'
 
 interface Props {
@@ -18,7 +19,7 @@ export function SubjectTabs({ subjects, completed, current, onChange, children }
         {subjects.map(s => (
           <TabsTrigger key={s.id} value={String(s.id)}
             className="h-auto min-h-12 max-w-full flex-none flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-slate-300 bg-white px-4 py-2 text-base data-[state=active]:border-teal-700 data-[state=active]:bg-teal-50 data-[state=active]:text-teal-900">
-            <span className="max-w-full wrap-anywhere text-left">{s.name}<span className="hidden sm:inline"> · </span><br className="sm:hidden" />{s.teacherName}老师</span>
+            <span className="max-w-full wrap-anywhere text-left">{s.name}<span className="hidden sm:inline"> · </span><br className="sm:hidden" />{formatTeacherName(s.teacherName)}</span>
             <span className="text-sm">{completed.has(s.id) ? '✓ 已完成' : '待完成'}</span>
           </TabsTrigger>
         ))}

@@ -15,13 +15,15 @@ const principalLinks = [['/principal', '本校看板'], ['/principal/teachers', 
 export default function RoleLayout({ role, children }: { role: 'ADMIN' | 'PRINCIPAL', children: React.ReactNode }) {
   const path = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const admin = role === 'ADMIN'
   async function logout() {
+    setLogoutError('')
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' })
       if (!res.ok) throw new Error()
       window.location.replace('/login')
-    } catch { alert('退出失败，请重试') }
+    } catch { setLogoutError('退出失败，请重试') }
   }
   return (
     <div className="min-h-screen bg-gray-50">
@@ -33,6 +35,7 @@ export default function RoleLayout({ role, children }: { role: 'ADMIN' | 'PRINCI
           <Button variant="outline" size="sm" className="max-md:min-h-11" onClick={logout}>退出登录</Button>
         </div>
       </header>
+      {logoutError && <p role="alert" className="px-3 py-2 text-sm text-red-700">{logoutError}</p>}
       <div className="md:flex">
         <nav id="role-nav" aria-label={admin ? '管理后台导航' : '校长端导航'}
           className={`${menuOpen ? 'grid' : 'hidden'} grid-cols-2 gap-1 border-b bg-white p-3 md:flex md:min-h-[90vh] md:w-48 md:shrink-0 md:flex-col md:border-r`}>

@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { gradeCounts } from '@/lib/classes'
 import SchoolForm from '@/components/SchoolForm'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { readJson } from '@/components/teacher-data'
 import { Button } from '@/components/ui/button'
 import { Plus, Edit, Trash2, Building2, Users, FileText } from 'lucide-react'
 
@@ -22,9 +24,11 @@ interface School {
 
 export default function SchoolsPage() {
   const [schools, setSchools] = useState<School[]>([])
+  const [deleting, setDeleting] = useState<School | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
+  const [notice, setNotice] = useState('')
   const [editingSchool, setEditingSchool] = useState<School | null>(null)
 
   useEffect(() => {
@@ -51,33 +55,22 @@ export default function SchoolsPage() {
   }
 
   async function handleDeleteSchool(schoolId: number) {
-    if (!confirm('确定要删除这个学校吗？\n\n这将同时：\n• 解绑该学校的所有校长账号\n• 删除班级、教师、任课关系及答卷\n\n此操作不可撤销！')) {
-      return
-    }
-
-    try {
-
-      const res = await fetch(`/api/admin/schools/${schoolId}`, {
-        method: 'DELETE'
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to delete school')
-      }
-
-      alert('删除成功')
-      fetchSchools()
-    } catch (err) {
-      console.error('Error deleting school:', err)
-      alert(err instanceof Error ? err.message : '删除失败')
-    }
+    await readJson(`/api/admin/schools/${schoolId}`, { method: 'DELETE' })
+    setNotice('学校已删除')
+    await fetchSchools()
   }
 
   return (
     <>
       <div className="space-y-6">
+        {deleting && <ConfirmDialog title="删除学校" confirmLabel="确认删除" destructive
+          onConfirm={() => handleDeleteSchool(deleting.id)} onClose={() => setDeleting(null)}>
+          <p>删除“{deleting.name}”将同时执行以下操作，操作无法撤销。</p>
+          <ul className="list-disc pl-5">
+            <li>解绑该学校的所有校长账号</li>
+            <li>删除该学校的班级、教师、任课关系及答卷</li>
+          </ul>
+        </ConfirmDialog>}
         {/* 页面标题和操作 */}
         <div className="flex items-center justify-between">
           <div>
@@ -92,6 +85,8 @@ export default function SchoolsPage() {
             <span>创建学校</span>
           </Button>
         </div>
+
+        {notice && <p role="status" className="text-sm text-gray-700">{notice}</p>}
 
         {/* 统计卡片 */}
         {!loading && !error && (
@@ -175,7 +170,7 @@ export default function SchoolsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => handleDeleteSchool(school.id)}
+                        onClick={() => { setNotice(''); setDeleting(school) }}
                         className="flex items-center space-x-2 text-red-600 hover:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />
