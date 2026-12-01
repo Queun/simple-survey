@@ -38,12 +38,10 @@ function source(scope: Scope) {
 }
 const percent = Prisma.sql`100.0 * a.score / a.maxScore`
 
-async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', admin = false, third: Dimension = 'all') {
+async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', third: Dimension = 'all') {
   const rows = await db.$queryRaw<Bucket[]>(Prisma.sql`
     SELECT ${columns[first]} AS k1, ${columns[second]} AS k2, ${columns[third]} AS k3, COUNT(DISTINCT s.id) AS count,
-      CASE WHEN COUNT(DISTINCT s.id) >= ${MIN_SUBMISSIONS}
-        ${admin ? Prisma.sql`AND COUNT(DISTINCT a.teacherId) > 1` : Prisma.empty}
-        THEN ROUND(AVG(${percent}), 1) END AS mean
+      CASE WHEN COUNT(DISTINCT s.id) >= ${MIN_SUBMISSIONS} THEN ROUND(AVG(${percent}), 1) END AS mean
     ${source(scope)} GROUP BY k1, k2, k3`)
   return lookup(rows, noScore, readScore)
 }
@@ -117,11 +115,11 @@ async function reportDimensions(db: Db, scope: Scope & { periodId: number }) {
 
 type Dimensions = Awaited<ReturnType<typeof reportDimensions>>
 
-async function comparisons(db: Db, scope: Scope, dims: Dimensions, admin: boolean) {
+async function comparisons(db: Db, scope: Scope, dims: Dimensions) {
   const grades = [...new Set(dims.groups.map(c => c.grade))]
-  const byGrade = await scores(db, scope, 'grade', 'all', admin)
-  const bySubject = await scores(db, scope, 'subject', 'all', admin)
-  const byGradeSubject = await scores(db, scope, 'grade', 'subject', admin)
+  const byGrade = await scores(db, scope, 'grade')
+  const bySubject = await scores(db, scope, 'subject')
+  const byGradeSubject = await scores(db, scope, 'grade', 'subject')
   return {
     grades: grades.map(name => ({ name, ...byGrade(name) })),
     subjects: dims.subjects.map(s => ({ ...s, ...bySubject(s.id) })),
@@ -131,8 +129,8 @@ async function comparisons(db: Db, scope: Scope, dims: Dimensions, admin: boolea
   }
 }
 
-async function questionScores(db: Db, scope: Scope, dims: Dimensions, admin: boolean) {
-  const byQuestion = await scores(db, scope, 'question', 'all', admin)
+async function questionScores(db: Db, scope: Scope, dims: Dimensions) {
+  const byQuestion = await scores(db, scope, 'question')
   return dims.questions.map(q => ({ ...q, ...byQuestion(q.id) }))
 }
 
@@ -165,7 +163,7 @@ export function principalStatistics(schoolId: number, periodId: number, grade?: 
     const bySubject = await distributions(db, detailScope, 'subject')
     const byClass = await distributions(db, detailScope, 'subject', 'group')
     const byQuestion = await scores(db, detailScope, 'teacher', 'question')
-    const bySubjectQuestion = await scores(db, detailScope, 'teacher', 'subject', false, 'question')
+    const bySubjectQuestion = await scores(db, detailScope, 'teacher', 'subject', 'question')
     const teachers = roster.filter(t => subjectId ? assignments.get(t.id)?.has(subjectId) : !grade || assignments.has(t.id))
       .map(t => {
         const subjects = dims.options.subjects.filter(s => assignments.get(t.id)?.has(s.id)).map(s => ({
@@ -183,14 +181,14 @@ export function principalStatistics(schoolId: number, periodId: number, grade?: 
       }).sort(byMean)
     const total = await scores(db, scope, 'all')
     const classes = await scores(db, scope, 'group')
-    const charts = await comparisons(db, scope, dims, false)
+    const charts = await comparisons(db, scope, dims)
     return { kind: 'principal' as const, options: dims.options,
       school: { ...school, ...total(), classes: dims.groups.length, participating: dims.groups.filter(c => classes(c.id).count).length,
         teachers: teachers.filter(t => t.count > 0).length },
       ...charts, subjects: charts.subjects.map(sub => ({ ...sub,
         teachers: teachers.filter(t => assignments.get(t.id)?.has(sub.id))
           .map(t => ({ id: t.id, name: t.name, ...bySubject(t.id, sub.id) })).sort(byMean),
-      })), questions: await questionScores(db, scope, dims, false), teachers }
+      })), questions: await questionScores(db, scope, dims), teachers }
   })
 }
 
@@ -217,17 +215,17 @@ export function adminStatistics(periodId: number, filters: { schoolId?: number, 
     const school = schools.find(s => s.id === scope.schoolId)
     if (scope.schoolId !== undefined && !school) throw new RequestError('学校不存在', 404)
     const dims = await reportDimensions(db, scope)
-    const byClass = await scores(db, scope, 'group', 'all', true)
-    const total = await scores(db, scope, 'all', 'all', true)
+    const byClass = await scores(db, scope, 'group', 'all')
+    const total = await scores(db, scope, 'all', 'all')
     const classes = dims.groups.map(c => ({ ...c, ...byClass(c.id) }))
     const overview = { ...total(), participating: classes.filter(c => c.count > 0).length, classes: classes.length }
-    const shared = { options: { ...dims.options, schools }, overview, questions: await questionScores(db, scope, dims, true) }
+    const shared = { options: { ...dims.options, schools }, overview, questions: await questionScores(db, scope, dims) }
     if (school) {
-      return { ...shared, kind: 'school' as const, school, classes, ...await comparisons(db, scope, dims, true) }
+      return { ...shared, kind: 'school' as const, school, classes, ...await comparisons(db, scope, dims) }
     }
-    const bySchool = await scores(db, scope, 'school', 'all', true)
-    const bySubject = await scores(db, scope, 'school', 'subject', true)
-    const byQuestion = await scores(db, scope, 'school', 'question', true)
+    const bySchool = await scores(db, scope, 'school', 'all')
+    const bySubject = await scores(db, scope, 'school', 'subject')
+    const byQuestion = await scores(db, scope, 'school', 'question')
     return { ...shared, kind: 'district' as const, subjects: dims.subjects,
       schools: schools.map(s => {
         const groups = classes.filter(c => c.schoolId === s.id)

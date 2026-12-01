@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { PrincipalStatistics } from '@/lib/statistics'
-import { MIN_SUBMISSIONS, type Score } from '@/lib/statistics-score'
+import { type Score } from '@/lib/statistics-score'
 import { Table, cell, numCell, numberText } from './shared'
 
 export const box = 'min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white'
@@ -16,7 +16,7 @@ export type Change = (patch: Partial<Filters>) => void
 export function ScoreValue({ row }: { row: Score }) {
   if (row.mean !== undefined) return <span className="tabular-nums">{numberText(row.mean)}</span>
   return <span className="inline-flex flex-wrap items-baseline gap-1">— <small className="text-xs font-normal text-slate-500">
-    {row.count < MIN_SUBMISSIONS ? '样本不足' : '仅涉及一位老师'}</small></span>
+    样本不足</small></span>
 }
 
 export function ViewButtons({ views, current, change }: { views: string[], current: string, change: (view: string) => void }) {

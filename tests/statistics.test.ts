@@ -166,7 +166,7 @@ describe('S10 统计与导出', () => {
     }
   }
 
-  it('全区、单校及年级学科筛选逐层抑制单师分数，班级全科多师可见', async () => {
+  it('管理员各层级只按样本量隐藏分数，不含老师维度', async () => {
     const get = async (query = '') => {
       const response = await adminStats(req(admin, query), ctx)
       expect(response.status).toBe(200)
@@ -174,29 +174,35 @@ describe('S10 统计与导出', () => {
       checkAdminPayload(json)
       return json.data as AdminStatistics
     }
+    // 只按份数判断：少于 3 份没有分数，3 份及以上有分数（只涉及一位老师也显示）
+    const byCount = (row: { count: number, mean?: number }) => {
+      if (row.count < 3) checkHidden(row, row.count)
+      else expect(row.mean).toBeTypeOf('number')
+    }
     const district = await get()
     if (district.kind !== 'district') throw Error('应为全区')
     expect(district.overview).toMatchObject({ count: 5, classes: 4, participating: 3, mean: 71.1 })
     const school = district.schools.find(s => s.id === schoolId)!
     expect(school).toMatchObject({ count: 4, mean: 80, classes: 3, participating: 2 })
-    checkHidden(school.subjects[0], 4)
+    expect(school.subjects[0].count).toBe(4)
+    expect(school.subjects[0].mean).toBeTypeOf('number')
     expect(school.subjects[1]).toMatchObject({ count: 4, mean: 100 })
     checkHidden(district.schools.find(s => s.id === otherId)!, 1)
     const local = await get('?schoolId=' + schoolId)
     if (local.kind !== 'school') throw Error('应为单校')
     expect(local.classes[0]).toMatchObject({ grade: '一年级', mean: 73.3, count: 3 })
     checkHidden(local.classes[1], 1)
-    checkHidden(local.subjects[0], 4)
+    for (const row of [...local.classes, ...local.subjects, ...local.grades, ...local.gradeSubjects, ...local.questions]) byCount(row)
     for (const target of ['', '&schoolId=' + schoolId]) {
       const filtered = await get('?grade=一年级&subjectId=' + mathId + target)
-      checkHidden(filtered.overview, 3)
-      filtered.questions.forEach(q => checkHidden(q, 3))
+      byCount(filtered.overview)
+      filtered.questions.forEach(byCount)
       if (filtered.kind === 'school') {
-        for (const row of [...filtered.classes, ...filtered.subjects, ...filtered.grades, ...filtered.gradeSubjects]) checkHidden(row, 3)
+        for (const row of [...filtered.classes, ...filtered.subjects, ...filtered.grades, ...filtered.gradeSubjects]) byCount(row)
       } else {
         const found = filtered.schools.find(s => s.id === schoolId)!
-        checkHidden(found, 3)
-        for (const row of [...found.subjects, ...found.questions]) checkHidden(row, 3)
+        byCount(found)
+        for (const row of [...found.subjects, ...found.questions]) byCount(row)
       }
     }
     for (const route of [principalStats, adminStats]) {
