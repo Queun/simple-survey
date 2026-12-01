@@ -6,7 +6,7 @@ import { GET as principalExport } from '@/app/api/principal/export/route'
 import { GET as adminStats } from '@/app/api/admin/statistics/route'
 import { GET as adminExport } from '@/app/api/admin/export/route'
 import { GET as principalPeriods } from '@/app/api/principal/periods/route'
-import { adminOverview, principalStatistics, reportingPeriods } from '@/lib/statistics'
+import { adminOverview, principalStatistics, reportingPeriods, type AdminStatistics, type PrincipalStatistics } from '@/lib/statistics'
 import { prisma } from '@/lib/prisma'
 import { cookieName, signSession } from '@/lib/session'
 
@@ -15,6 +15,7 @@ const req = (cookie: string, query = '') => new NextRequest('http://localhost/' 
 
 describe('S10 统计与导出', () => {
   let schoolId: number, otherId: number, periodId: number, inactiveId: number
+  let mathId: number, chineseId: number
   let principal: string, admin: string, teacher: string
   beforeAll(async () => {
     const school = await prisma.school.create({ data: { name: '甲校', code: 'A', registrationCode: '123456', stage: 'PRIMARY' } })
@@ -30,6 +31,8 @@ describe('S10 统计与导出', () => {
     const foreignClass = await makeClass(otherId, '七年级', 7)
     const math = await prisma.subject.create({ data: { name: '数学', order: 1 } })
     const chinese = await prisma.subject.create({ data: { name: '语文', order: 2 } })
+    mathId = math.id
+    chineseId = chinese.id
     const makePeriod = (isActive: boolean) => prisma.period.create({ data: {
       name: isActive ? '本期' : '另一期', isActive, startDate: new Date(Date.now() - 86400000), endDate: new Date(Date.now() + 86400000),
       subjects: { create: [math, chinese].map(s => ({ subjectId: s.id })) },
@@ -70,33 +73,52 @@ describe('S10 统计与导出', () => {
     teacher = cookieName + '=' + signSession({ id: a.id, role: 'TEACHER' })
   })
 
-  it('百分制按答案平均、份数去重；每份卷的个人得分用于中位数和极值', async () => {
+  function checkHidden(row: object, count: number) {
+    expect(row).toHaveProperty('count', count)
+    for (const key of ['mean', 'median', 'highest', 'lowest', 'sum', 'total', 'answers']) expect(row).not.toHaveProperty(key)
+  }
+
+  it('跨科汇总按卷去重，分科按答案折算百分制，班级按班科拆行', async () => {
     const data = await principalStatistics(schoolId, periodId)
     expect(data.school).toEqual({ name: '甲校', count: 4, mean: 80, participating: 2, classes: 3, teachers: 2 })
     const a = data.teachers.find(t => t.name === '甲老师')!
-    expect(a).toMatchObject({ count: 4, mean: 68, median: 55, highest: 100, lowest: 30 })
-    expect(a.classes[0]).toMatchObject({ count: 3, mean: 46.7, median: 35, highest: 75, lowest: 30 })
-    expect(a.questions.map(q => [q.count, q.mean])).toEqual([[4, 76], [4, 60]])
-    expect(data.subjects[0].teachers[0]).toMatchObject({ name: '甲老师', count: 4, mean: 60, median: 55 })
-    expect(data.subjects[0].teachers[1]).toMatchObject({ name: '乙老师', count: 0, mean: null })
+    expect(a.all).toMatchObject({ count: 4, mean: 68, median: 55, highest: 100, lowest: 30 })
+    expect(a.all.classes).toHaveLength(3)
+    expect(a.all.classes.filter(c => c.grade === '二年级').map(c => c.subject)).toEqual(['数学', '语文'])
+    expect(a.all.classes[0]).toMatchObject({ count: 3, mean: 46.7, median: 35, highest: 75, lowest: 30 })
+    expect(a.all.questions.map(q => [q.count, q.mean])).toEqual([[4, 76], [4, 60]])
+    const [math, chinese] = a.subjects
+    expect(math).toMatchObject({ subjectId: mathId, count: 4, mean: 60, median: 55, highest: 100, lowest: 30 })
+    expect(math.questions.map(q => [q.count, q.mean])).toEqual([[4, 70], [4, 50]])
+    checkHidden(chinese, 1)
+    for (const r of [...chinese.classes, ...chinese.questions]) checkHidden(r, 1)
     expect(data.teachers.map(t => t.name)).toEqual(['乙老师', '甲老师'])
     expect(await adminOverview(periodId)).toEqual({ schools: 2, count: 5, filled: 2, slots: 8 })
   })
 
-  it('年级过滤覆盖下钻、各题和全部得分，小样本以及零份任课仍显示份数', async () => {
-    const data = await principalStatistics(schoolId, periodId, '二年级')
-    expect(data.school.count).toBe(4)
-    expect(data.grades.map(g => [g.count, g.mean])).toEqual([[3, 73.3], [1, null], [0, null]])
-    expect(data.teachers).toHaveLength(1)
-    const a = data.teachers[0]
-    const hidden = { count: 1, mean: null, median: null, highest: null, lowest: null }
-    expect(a).toMatchObject(hidden)
-    expect(a.classes).toHaveLength(1)
-    expect(a.classes[0]).toMatchObject({ ...hidden, grade: '二年级' })
-    for (const row of [...a.questions, ...data.subjects, ...data.gradeSubjects]) expect(row).toMatchObject({ count: 1, mean: null })
-    for (const s of data.subjects) expect(s.teachers[0]).toMatchObject(hidden)
-    const empty = await principalStatistics(schoolId, periodId, '三年级')
-    expect(empty.teachers[0].classes[0]).toMatchObject({ count: 0, mean: null })
+  it('学科列表与同科详情一致，年级与学科联动影响概况、比较、题目和零份任课', async () => {
+    const get = async (query: string): Promise<PrincipalStatistics> =>
+      (await (await principalStats(req(principal, query), ctx)).json()).data
+    for (const subjectId of [mathId, chineseId]) {
+      const data = await get('?subjectId=' + subjectId)
+      expect(data.subjects.map(s => s.id)).toEqual([subjectId])
+      const a = data.teachers.find(t => t.name === '甲老师')!
+      const detail = a.subjects.find(s => s.subjectId === subjectId)!
+      expect([a.count, a.mean, a.median]).toEqual([detail.count, detail.mean, detail.median])
+      expect(a.subjects).toHaveLength(2)
+      expect(a.all.mean).toBe(68)
+    }
+    const rows = await get('?grade=一年级&subjectId=' + mathId)
+    expect(rows.school).toMatchObject({ count: 3, mean: 46.7, participating: 1, classes: 1, teachers: 1 })
+    expect(rows.gradeSubjects).toEqual([{ grade: '一年级', subjectId: mathId, subject: '数学', count: 3, mean: 46.7 }])
+    expect(rows.grades).toEqual([{ name: '一年级', count: 3, mean: 46.7 }])
+    expect(rows.questions.map(q => q.mean)).toEqual([60, 33.3])
+    const empty = await get('?grade=三年级&subjectId=' + mathId)
+    checkHidden(empty.school, 0)
+    checkHidden(empty.teachers[0].all.classes[0], 0)
+    const one = await get('?grade=二年级')
+    expect(one.teachers).toHaveLength(1)
+    for (const row of [one.school, ...one.grades, ...one.questions, ...one.subjects, ...one.gradeSubjects, one.teachers[0]]) checkHidden(row, 1)
   })
 
   it('默认进行期、显式选择、跨校请求及教师访问限制', async () => {
@@ -115,7 +137,7 @@ describe('S10 统计与导出', () => {
       expect((await route(req(''), ctx)).status).toBe(401)
     }
     const another = await (await principalStats(req(principal, '?periodId=' + inactiveId), ctx)).json()
-    expect(another.data.school).toMatchObject({ count: 1, mean: null })
+    checkHidden(another.data.school, 1)
     expect((await adminStats(req(admin, '?periodId=9999'), ctx)).status).toBe(404)
   })
 
@@ -129,52 +151,114 @@ describe('S10 统计与导出', () => {
     try {
       const data = await principalStatistics(schoolId, inactiveId)
       const b = data.teachers.find(t => t.name === '乙老师')!
-      const hidden = { count: 2, mean: null, median: null, highest: null, lowest: null }
-      expect(data.school).toMatchObject({ count: 2, mean: null })
-      expect(b).toMatchObject(hidden)
-      expect(b.classes[0]).toMatchObject(hidden)
-      expect(data.subjects[0].teachers[0]).toMatchObject(hidden)
-      expect(b.questions.every(q => q.count === 2 && q.mean === null)).toBe(true)
+      for (const row of [data.school, b, b.all.classes.find(c => c.count > 0)!, b.subjects[0], ...b.all.questions]) checkHidden(row, 2)
     } finally { await prisma.submission.delete({ where: { id: added.id } }) }
   })
 
-  it('平台数据只含学校和学科，单一教师学科及不足三份的学校隐藏分数', async () => {
-    const { data } = await (await adminStats(req(admin), ctx)).json()
-    expect(data).toEqual({ subjects: [{ id: 1, name: '数学' }, { id: 2, name: '语文' }], schools: expect.arrayContaining([
-      { id: schoolId, name: '甲校', count: 4, mean: 80, participating: 2, subjects: [
-        { id: 1, name: '数学', count: 4, mean: null }, { id: 2, name: '语文', count: 4, mean: 100 },
-      ] }, { id: otherId, name: '乙校', count: 1, participating: 1, mean: null, subjects: [
-        { id: 1, name: '数学', count: 1, mean: null }, { id: 2, name: '语文', count: 0, mean: null },
-      ] },
-    ]) })
-    expect(JSON.stringify(data)).not.toMatch(/teacher|老师|submissionId|attemptId|phone/i)
+  function checkAdminPayload(value: unknown) {
+    if (typeof value === 'string') {
+      expect(value).not.toMatch(/甲老师|乙老师|外校老师/)
+    } else if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        expect(key).not.toMatch(/teacher|staff|老师|教师|submissionId|attemptId|phone|median|highest|lowest|sum|total/i)
+        checkAdminPayload(child)
+      }
+    }
+  }
+
+  it('全区、单校及年级学科筛选逐层抑制单师分数，班级全科多师可见', async () => {
+    const get = async (query = '') => {
+      const response = await adminStats(req(admin, query), ctx)
+      expect(response.status).toBe(200)
+      const json = await response.json()
+      checkAdminPayload(json)
+      return json.data as AdminStatistics
+    }
+    const district = await get()
+    if (district.kind !== 'district') throw Error('应为全区')
+    expect(district.overview).toMatchObject({ count: 5, classes: 4, participating: 3, mean: 71.1 })
+    const school = district.schools.find(s => s.id === schoolId)!
+    expect(school).toMatchObject({ count: 4, mean: 80, classes: 3, participating: 2 })
+    checkHidden(school.subjects[0], 4)
+    expect(school.subjects[1]).toMatchObject({ count: 4, mean: 100 })
+    checkHidden(district.schools.find(s => s.id === otherId)!, 1)
+    const local = await get('?schoolId=' + schoolId)
+    if (local.kind !== 'school') throw Error('应为单校')
+    expect(local.classes[0]).toMatchObject({ grade: '一年级', mean: 73.3, count: 3 })
+    checkHidden(local.classes[1], 1)
+    checkHidden(local.subjects[0], 4)
+    for (const target of ['', '&schoolId=' + schoolId]) {
+      const filtered = await get('?grade=一年级&subjectId=' + mathId + target)
+      checkHidden(filtered.overview, 3)
+      filtered.questions.forEach(q => checkHidden(q, 3))
+      if (filtered.kind === 'school') {
+        for (const row of [...filtered.classes, ...filtered.subjects, ...filtered.grades, ...filtered.gradeSubjects]) checkHidden(row, 3)
+      } else {
+        const found = filtered.schools.find(s => s.id === schoolId)!
+        checkHidden(found, 3)
+        for (const row of [...found.subjects, ...found.questions]) checkHidden(row, 3)
+      }
+    }
+    for (const route of [principalStats, adminStats]) {
+      for (const query of ['?subjectId=abc', '?grade=', '?subjectId=1&subjectId=2']) {
+        expect((await route(req(route === principalStats ? principal : admin, query), ctx)).status).toBe(400)
+      }
+    }
+    expect((await adminStats(req(admin, '?schoolId=invalid'), ctx)).status).toBe(400)
+    expect((await adminStats(req(admin, '?schoolId=9999'), ctx)).status).toBe(404)
   })
 
-  it('两份 Excel 都能读回，核对全表与 API 的数值、小样本空格和学校边界', async () => {
-    for (const scope of ['principal', 'admin']) {
-      const principalRole = scope === 'principal'
-      const request = req(principalRole ? principal : admin)
-      const response = await (principalRole ? principalExport : adminExport)(request, ctx)
+  it('校长 Excel 拆分班科，按当前筛选逐行核对三个表、空分数及学校边界', async () => {
+    for (const query of ['', '?grade=一年级&subjectId=' + mathId]) {
+      const request = req(principal, query)
+      const response = await principalExport(request, ctx)
       expect(response.status).toBe(200)
       const book = new ExcelJS.Workbook()
       await book.xlsx.load(await response.arrayBuffer())
-      const { data } = await (await (principalRole ? principalStats : adminStats)(request, ctx)).json()
-      const sheets: (string | number | null)[][][] = []
-      if (principalRole) {
-        const stats: Awaited<ReturnType<typeof principalStatistics>> = data
-        sheets.push(stats.teachers.map(t => [t.name, t.subjects.join('、'), t.count, t.mean, t.median]),
-          stats.teachers.flatMap(t => t.classes.map(c => [t.name, c.grade, c.name, c.count, c.mean, c.median, c.highest, c.lowest])),
-          stats.gradeSubjects.map(s => [s.subject, s.grade, s.count, s.mean]))
-      } else {
-        const stats: Awaited<ReturnType<typeof import('@/lib/statistics').adminStatistics>> = data
-        sheets.push(stats.schools.map(s => [s.name, s.count, s.participating, s.mean]),
-          stats.schools.flatMap(s => s.subjects.map(sub => [s.name, sub.name, sub.count, sub.mean])))
-      }
-      expect(book.worksheets).toHaveLength(sheets.length)
-      for (const [index, rows] of sheets.entries()) {
+      const { data }: { data: PrincipalStatistics } = await (await principalStats(request, ctx)).json()
+      const visible = data.subjects.map(s => s.id)
+      const rows = [
+        data.teachers.map(t => [t.name, t.subjects.filter(s => visible.includes(s.subjectId)).map(s => s.name).join('、'), t.count, t.mean, t.median]),
+        data.teachers.flatMap(t => t.all.classes.filter(c => visible.includes(c.subjectId)).map(c => [t.name, c.grade, c.name, c.subject, c.count, c.mean, c.median, c.highest, c.lowest])),
+        data.gradeSubjects.map(s => [s.subject, s.grade, s.count, s.mean]),
+      ]
+      expect(book.worksheets).toHaveLength(3)
+      expect(book.worksheets[1].getCell('D1').value).toBe('学科')
+      rows.forEach((sheetRows, index) => {
         const sheet = book.worksheets[index]
-        expect(sheet.rowCount).toBe(1 + rows.length)
-        rows.forEach((row, i) => row.forEach((value, j) => expect(sheet.getCell(i + 2, j + 1).value).toBe(value)))
+        expect(sheet.rowCount).toBe(1 + sheetRows.length)
+        sheetRows.forEach((r, i) => r.forEach((v, j) => expect(sheet.getCell(i + 2, j + 1).value).toBe(v ?? null)))
+      })
+    }
+  })
+
+  it('管理员 Excel 同区校范围、各题及班级格与 API 对齐，单师分数留空', async () => {
+    for (const query of ['', '?schoolId=' + schoolId, '?schoolId=' + schoolId + '&subjectId=' + mathId + '&grade=一年级']) {
+      const request = req(admin, query)
+      const response = await adminExport(request, ctx)
+      expect(response.status).toBe(200)
+      const book = new ExcelJS.Workbook()
+      await book.xlsx.load(await response.arrayBuffer())
+      expect(JSON.stringify(book.worksheets.map(ws => ws.getSheetValues()))).not.toMatch(/甲老师|乙老师|外校老师|teacherId/)
+      const { data }: { data: AdminStatistics } = await (await adminStats(request, ctx)).json()
+      function check(sheetName: string, rows: (string | number | undefined)[][]) {
+        const sheet = book.getWorksheet(sheetName)!
+        expect(sheet.rowCount).toBe(rows.length + 1)
+        rows.forEach((row, i) => row.forEach((v, j) => expect(sheet.getCell(i + 2, j + 1).value).toBe(v ?? null)))
+      }
+      const o = data.overview
+      check('各题得分', data.questions.map(q => [q.content, q.count, q.mean]))
+      if (data.kind === 'district') {
+        check('全区概况', [[o.count, o.participating, o.classes, o.mean]])
+        check('各校概况', data.schools.map(s => [s.name, s.count, s.participating, s.classes, s.mean]))
+        check('各校学科', data.schools.flatMap(s => s.subjects.map(sub => [s.name, sub.name, sub.count, sub.mean])))
+        check('各校各题', data.schools.flatMap(s => s.questions.map(q => [s.name, q.content, q.count, q.mean])))
+      } else {
+        check('学校概况', [[data.school.name, o.count, o.participating, o.classes, o.mean]])
+        check('各班整体得分', data.classes.map(c => [c.grade, c.name, c.count, c.mean]))
+        check('各年级', data.grades.map(g => [g.name, g.count, g.mean]))
+        check('各学科', data.subjects.map(s => [s.name, s.count, s.mean]))
+        check('年级与学科', data.gradeSubjects.map(s => [s.grade, s.subject, s.count, s.mean]))
       }
     }
   })
