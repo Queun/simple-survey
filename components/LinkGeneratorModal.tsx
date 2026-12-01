@@ -27,6 +27,7 @@ export function LinkGeneratorModal({ periodId, onClose, schoolId }: LinkGenerato
   const [selectedGrade, setSelectedGrade] = useState('')
   const [selectedClass, setSelectedClass] = useState('')
   const [origin, setOrigin] = useState('')
+  const [copyFailed, setCopyFailed] = useState(false)
   const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
 
@@ -54,16 +55,14 @@ export function LinkGeneratorModal({ periodId, onClose, schoolId }: LinkGenerato
   }
 
   async function handleCopy() {
-    if (!navigator.clipboard) {
-      alert('您的浏览器不支持复制功能')
-      return
-    }
+    setCopyFailed(false)
     try {
       await navigator.clipboard.writeText(generatedUrl)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      alert('复制失败，请手动复制')
+      setCopied(false)
+      setCopyFailed(true)
     }
   }
 
@@ -93,7 +92,7 @@ export function LinkGeneratorModal({ periodId, onClose, schoolId }: LinkGenerato
             </button>
           </div>
           <p className="text-sm text-gray-600 mt-2">
-            选择学校、年级、班级等参数，生成预填链接
+            {schoolId ? '选择年级、班级，生成本校的预填链接' : '选择学校、年级、班级等参数，生成预填链接'}
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -166,6 +165,7 @@ export function LinkGeneratorModal({ periodId, onClose, schoolId }: LinkGenerato
                     )}
                   </Button>
                 </div>
+                {copyFailed && <p role="alert" className="mt-2 text-sm text-red-700">复制失败，请手动选中链接复制</p>}
                 <p className="text-xs text-gray-500 mt-2">
                   点击“复制”按钮将链接复制到剪贴板，然后分享给学生
                 </p>
@@ -177,7 +177,7 @@ export function LinkGeneratorModal({ periodId, onClose, schoolId }: LinkGenerato
                 <ul className="text-xs text-blue-800 space-y-1 list-disc list-inside">
                   <li>选择的参数会自动填入学生的答题表单</li>
                   <li>未选择的参数需要学生手动填写</li>
-                  <li>建议至少预填学校，可以减少学生的操作步骤</li>
+                  {!schoolId && <li>建议至少预填学校，可以减少学生的操作步骤</li>}
                   <li>如果整个班级使用同一台电脑，可以预填完整信息</li>
                 </ul>
               </div>

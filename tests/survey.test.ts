@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { POST } from '@/app/api/submissions/route'
 import { GET as survey } from '@/app/api/surveys/[periodId]/route'
 import { GET as classSurvey } from '@/app/api/surveys/[periodId]/classes/[classId]/route'
+import { formatTeacherName } from '@/lib/teacher-name'
 import { allowSubmission } from '@/lib/rate-limit'
 import { prisma } from '@/lib/prisma'
 
@@ -20,6 +21,15 @@ function post(payload: Payload, attemptId: string = randomUUID(), ip = '192.0.2.
     body: JSON.stringify(payload),
   }))
 }
+
+it.each([
+  ['陈志强', '陈志强老师'],
+  ['陈老师', '陈老师'],
+  ['测试教师', '测试教师'],
+  ['教师甲', '教师甲老师'],
+])('学科标签中把“%s”显示为“%s”', (name, expected) => {
+  expect(formatTeacherName(name)).toBe(expected)
+})
 
 describe('学生匿名填报（演示种子库）', () => {
   let form: Payload, schoolId: number, otherSubject: number, unassigned: number

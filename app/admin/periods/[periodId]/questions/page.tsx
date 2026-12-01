@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import QuestionForm from '@/components/QuestionForm'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { readJson } from '@/components/teacher-data'
 import { Button } from '@/components/ui/button'
 import { Plus, Edit, Trash2, GripVertical, ArrowLeft, Copy } from 'lucide-react'
 
@@ -31,7 +33,9 @@ export default function QuestionsPage() {
 
   const [period, setPeriod] = useState<Period | null>(null)
   const [questions, setQuestions] = useState<Question[]>([])
+  const [deleting, setDeleting] = useState<Question | null>(null)
   const [loading, setLoading] = useState(true)
+  const [actionError, setActionError] = useState('')
   const [error, setError] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null)
@@ -78,25 +82,8 @@ export default function QuestionsPage() {
   }, [fetchPeriod, fetchQuestions])
 
   async function handleDeleteQuestion(questionId: number) {
-    if (!confirm('确定要删除这个题目吗？删除后无法恢复。')) {
-      return
-    }
-
-    try {
-
-      const res = await fetch(`/api/admin/periods/${periodId}/questions/${questionId}`, {
-        method: 'DELETE'
-      })
-
-      if (!res.ok) {
-        throw new Error('Failed to delete question')
-      }
-
-      fetchQuestions()
-    } catch (err) {
-      console.error('Error deleting question:', err)
-      alert('删除失败')
-    }
+    await readJson(`/api/admin/periods/${periodId}/questions/${questionId}`, { method: 'DELETE' })
+    await fetchQuestions()
   }
 
   function handleMoveUp(index: number) {
@@ -124,6 +111,7 @@ export default function QuestionsPage() {
   }
 
   async function updateQuestionsOrder(newQuestions: Question[]) {
+    setActionError('')
     try {
 
       const questionIds = newQuestions.map(q => q.id)
@@ -139,7 +127,7 @@ export default function QuestionsPage() {
       if (!res.ok) throw new Error((await res.json()).error)
     } catch (err) {
       console.error('Error reordering questions:', err)
-      alert('排序失败')
+      setActionError('排序失败')
       fetchQuestions()
     }
   }
@@ -147,6 +135,10 @@ export default function QuestionsPage() {
   return (
     <>
       <div className="space-y-6">
+        {deleting && <ConfirmDialog title="删除题目" confirmLabel="确认删除" destructive
+          onConfirm={() => handleDeleteQuestion(deleting.id)} onClose={() => setDeleting(null)}>
+          确定删除题目“{deleting.content}”吗？删除后无法恢复。
+        </ConfirmDialog>}
         {/* 页面标题和操作 */}
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-4">
@@ -157,7 +149,7 @@ export default function QuestionsPage() {
               className="flex items-center space-x-2"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>返回期数列表</span>
+              <span>返回调研期列表</span>
             </Button>
             <div>
               <h2 className="text-3xl font-bold text-gray-900">
@@ -174,6 +166,8 @@ export default function QuestionsPage() {
             <span>创建题目</span>
           </Button>
         </div>
+
+        {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
 
         {/* 题目列表 */}
         {loading ? (
@@ -246,7 +240,7 @@ export default function QuestionsPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => handleDeleteQuestion(question.id)}
+                        onClick={() => setDeleting(question)}
                         className="flex items-center space-x-2 text-red-600 hover:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />

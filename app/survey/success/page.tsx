@@ -16,10 +16,7 @@ function SuccessContent() {
   const className = searchParams.get('class')
 
   const handleReturn = () => {
-    if (!periodId) {
-      alert('缺少必要参数，无法返回')
-      return
-    }
+    if (!periodId) return
 
     const params = new URLSearchParams()
     if (school) params.append('school', school)
@@ -68,7 +65,7 @@ function SuccessContent() {
 
           {!periodId && (
             <p className="text-sm text-gray-500 mt-4">
-              您可以关闭此页面了
+              缺少调研期信息，无法返回选班页。下一位同学请重新打开填报链接。
             </p>
           )}
         </CardContent>

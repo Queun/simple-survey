@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import TimetableGrid from './TimetableGrid'
+import ConfirmDialog from './ConfirmDialog'
 import ClearAssignmentsDialog from './ClearAssignmentsDialog'
 import { jsonOptions, ManagementData, message, readJson, Teacher } from './teacher-data'
 
@@ -26,6 +27,7 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
   const [search, setSearch] = useState('')
   const [assignedOnly, setAssignedOnly] = useState(false)
   const [showClearDialog, setShowClearDialog] = useState(false)
+  const [confirmation, setConfirmation] = useState<Teacher | 'rotateCode' | null>(null)
   const [editor, setEditor] = useState<Teacher | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -72,13 +74,25 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
     try { await navigator.clipboard.writeText(text); setManualNotice(''); setNotice('登记通知已复制') }
     catch { setManualNotice(text); setNotice('请选择下方通知，手动复制') }
   }
-  function rotateCode() {
-    if (!window.confirm('更换后旧口令立即失效，已登记的老师仍可登录。确定更换？')) return
-    setManualNotice('')
-    void change(async () => {
+  async function handleConfirmation(target: Teacher | 'rotateCode') {
+    setNotice('')
+    setErrors([])
+    let result: string
+    if (target === 'rotateCode') {
       await readJson(url + '/registration-code', { method: 'POST' })
-      return '口令已更换，请将新通知发给本校老师。'
-    })
+      setManualNotice('')
+      result = '口令已更换'
+    } else {
+      await readJson(url + '/' + target.id, { method: 'DELETE' })
+      setEditor(null)
+      result = '教师已删除'
+    }
+    try {
+      await reload()
+      setNotice(target === 'rotateCode' ? result + '，请将新通知发给本校老师。' : result)
+    } catch {
+      setNotice(result + '。请刷新页面查看最新信息。')
+    }
   }
   function saveTeacher(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -102,11 +116,17 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
     })
   }
   return <div className="mx-auto max-w-7xl space-y-5">
+    {confirmation && <ConfirmDialog title={confirmation === 'rotateCode' ? '更换登记口令' : '删除教师'}
+      confirmLabel={confirmation === 'rotateCode' ? '确认更换' : '确认删除'} destructive
+      onConfirm={() => handleConfirmation(confirmation)} onClose={() => setConfirmation(null)}>
+      {confirmation === 'rotateCode' ? '更换后旧口令立即失效，已登记的老师仍可登录。确定更换？'
+        : `确定删除教师“${confirmation.name}”并清空其任课吗？`}
+    </ConfirmDialog>}
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div><p className="mb-1 text-sm text-slate-600">{data.school.name}</p><h1 className="text-2xl font-semibold">教师管理</h1></div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm">登记口令 <strong className="font-mono">{data.school.registrationCode}</strong></span>
-        <Button variant="outline" disabled={busy} onClick={rotateCode}>更换口令</Button>
+        <Button variant="outline" disabled={busy} onClick={() => setConfirmation('rotateCode')}>更换口令</Button>
         <Button variant="outline" disabled={busy} onClick={copyNotice}>复制登记通知</Button>
       </div>
     </header>
@@ -175,13 +195,7 @@ export function ManagementPanel({ url, data, reload }: { url: string, data: Mana
         <tbody>{matches.map(t => <tr key={t.id} className="border-t">
           <td className="p-2">{t.name}</td><td className="p-2">{t.phone}</td><td className="p-2">{t.source === 'SELF' ? '自主注册' : '后台登记'}</td><td className="p-2">{t._count.assignments}</td>
           <td><Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditor(t)}>编辑</Button>
-            <Button variant="ghost" size="sm" disabled={busy} className="text-red-700" onClick={() => {
-              if (window.confirm('删除' + t.name + '老师并清空其任课？')) void change(async () => {
-                await readJson(url + '/' + t.id, { method: 'DELETE' })
-                setEditor(null)
-                return '教师已删除'
-              })
-            }}>删除</Button></td>
+            <Button variant="ghost" size="sm" disabled={busy} className="text-red-700" onClick={() => setConfirmation(t)}>删除</Button></td>
         </tr>)}</tbody>
       </table>{!matches.length && <p className="p-4 text-sm">没有匹配的教师。</p>}</div>
     </section>}

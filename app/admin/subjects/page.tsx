@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { readJson } from '@/components/teacher-data'
 import { Input } from '@/components/ui/input'
 
 type Subject = { id: number, name: string, order: number }
 
 export default function SubjectsPage() {
   const [subjects, setSubjects] = useState<Subject[]>([])
+  const [deleting, setDeleting] = useState<Subject | null>(null)
   const [editing, setEditing] = useState<Subject | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -18,13 +21,13 @@ export default function SubjectsPage() {
   }
   useEffect(() => { load().catch(() => setError('加载学科失败')) }, [])
 
-  async function save(subject: Subject, method: 'PUT' | 'POST' | 'DELETE') {
+  async function save(subject: Subject, method: 'PUT' | 'POST') {
     setBusy(true)
     setError('')
     try {
       const res = await fetch('/api/admin/subjects' + (method === 'POST' ? '' : '/' + subject.id), {
         method, headers: { 'Content-Type': 'application/json' },
-        body: method === 'DELETE' ? undefined : JSON.stringify({ name: subject.name, order: subject.order }),
+        body: JSON.stringify({ name: subject.name, order: subject.order }),
       })
       if (!res.ok) throw new Error((await res.json()).error)
       setEditing(null)
@@ -37,6 +40,15 @@ export default function SubjectsPage() {
       <div className="flex items-center justify-between"><h1 className="text-3xl font-bold">学科管理</h1>
         <Button onClick={() => setEditing({ id: 0, name: '', order: (subjects.at(-1)?.order ?? 0) + 1 })}>添加学科</Button>
       </div>
+      {deleting && <ConfirmDialog title="删除学科" confirmLabel="确认删除" destructive
+        onClose={() => setDeleting(null)} onConfirm={async () => {
+          setError('')
+          await readJson('/api/admin/subjects/' + deleting.id, { method: 'DELETE' })
+          setEditing(null)
+          await load().catch(() => setError('学科已删除，刷新列表失败，请刷新页面。'))
+        }}>
+        确定删除学科“{deleting.name}”吗？
+      </ConfirmDialog>}
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {editing && <form className="space-y-4 rounded-lg border bg-white p-5" onSubmit={e => {
         e.preventDefault()
@@ -50,9 +62,7 @@ export default function SubjectsPage() {
         <li key={subject.id} className="flex items-center gap-3 p-4">
           <span className="text-gray-500">{subject.order}</span><strong className="flex-1">{subject.name}</strong>
           <Button variant="outline" disabled={busy} onClick={() => setEditing(subject)}>编辑</Button>
-          <Button variant="outline" disabled={busy} onClick={() => {
-            if (confirm(`删除学科“${subject.name}”？`)) void save(subject, 'DELETE')
-          }}>删除</Button>
+          <Button variant="outline" disabled={busy} onClick={() => setDeleting(subject)}>删除</Button>
         </li>
       ))}</ul>
     </section>

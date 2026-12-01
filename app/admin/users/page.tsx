@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import ConfirmDialog from '@/components/ConfirmDialog'
+import { readJson } from '@/components/teacher-data'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -29,6 +31,7 @@ interface School {
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([])
   const [schools, setSchools] = useState<School[]>([])
+  const [deleting, setDeleting] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [showForm, setShowForm] = useState(false)
@@ -154,26 +157,8 @@ export default function UsersPage() {
   }
 
   async function handleDelete(userId: number) {
-    if (!confirm('确定要删除该用户吗？')) {
-      return
-    }
-
-    try {
-
-      const res = await fetch(`/api/admin/users/${userId}`, {
-        method: 'DELETE'
-      })
-
-      if (!res.ok) {
-        const result = await res.json()
-        throw new Error(result.error || 'Delete failed')
-      }
-
-      await fetchUsers()
-    } catch (err) {
-      console.error('Error deleting user:', err)
-      alert(err instanceof Error ? err.message : '删除失败')
-    }
+    await readJson(`/api/admin/users/${userId}`, { method: 'DELETE' })
+    await fetchUsers()
   }
 
   if (loading) {
@@ -189,6 +174,10 @@ export default function UsersPage() {
   return (
     <>
       <div className="space-y-6">
+        {deleting && <ConfirmDialog title="删除用户" confirmLabel="确认删除" destructive
+          onConfirm={() => handleDelete(deleting.id)} onClose={() => setDeleting(null)}>
+          确定删除用户“{deleting.username}”吗？
+        </ConfirmDialog>}
         <div className="flex justify-between items-center">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">用户管理</h1>
@@ -351,7 +340,7 @@ export default function UsersPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleDelete(user.id)}
+                              onClick={() => setDeleting(user)}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>

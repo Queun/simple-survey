@@ -47,7 +47,7 @@ export default function PeriodForm({ periodId, initialData, onClose, onSuccess }
 
     // 验证
     if (!formData.name.trim()) {
-      setError('请输入期数名称')
+      setError('请输入调研期名称')
       return
     }
 
@@ -113,9 +113,9 @@ export default function PeriodForm({ periodId, initialData, onClose, onSuccess }
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* 期数名称 */}
+          {/* 调研期名称 */}
           <div className="space-y-2">
-            <Label htmlFor="name">期数名称 *</Label>
+            <Label htmlFor="name">调研期名称 *</Label>
             <input
               id="name"
               type="text"
