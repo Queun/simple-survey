@@ -40,6 +40,7 @@ describe('学生匿名填报（演示种子库）', () => {
     const response = await survey(request, ctx({ periodId: String(period.id) }))
     expect(response.status).toBe(200)
     const info = await response.json()
+    expect(info.questions).toHaveLength(12)
     expect(JSON.stringify(info)).not.toMatch(/teacher|phone|王丽娟|马俊/i)
     const school = info.schools.find((s: { name: string }) => s.name === '晨光小学')
     schoolId = school.id
@@ -113,7 +114,7 @@ describe('学生匿名填报（演示种子库）', () => {
     const assignments = await prisma.teachingAssignment.findMany({ where: { classId } })
     const expected = answers.map(a => ({ ...a, teacherId: assignments.find(row => row.subjectId === a.subjectId)!.teacherId,
       maxScore: a.questionId === questionId ? 8 : 5 }))
-    expect(saved.answers).toHaveLength(15)
+    expect(saved.answers).toHaveLength(answers.length)
     expect(saved.answers)
       .toEqual(expect.arrayContaining(expected.map(a => expect.objectContaining(a))))
     await prisma.teachingAssignment.update({ where: { id: assignment.id }, data: { teacherId: assignment.teacherId } })

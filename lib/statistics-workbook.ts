@@ -23,6 +23,13 @@ export function principalWorkbook(data: PrincipalStatistics) {
       [t.name, t.subjects.filter(s => visibleSubjects.has(s.subjectId)).map(s => s.name).join('、'), t.count, t.mean, t.median]))
     sheet(book, '老师与班级明细', ['姓名', '年级', '班级', '学科', '份数', '均分', '中位数', '最高分', '最低分'], data.teachers.flatMap(t =>
       t.all.classes.filter(c => visibleSubjects.has(c.subjectId)).map(c => [t.name, c.grade, c.name, c.subject, c.count, c.mean, c.median, c.highest, c.lowest])))
+    sheet(book, '老师 × 班级 × 题目', ['姓名', '年级', '班级', '学科', '题号', '题目', '份数', '均分'],
+      data.teachers.flatMap(t => t.subjects.filter(s => visibleSubjects.has(s.subjectId)).flatMap(s =>
+        s.classes.flatMap(c => s.questions.map((q, index) => {
+          const score = s.classQuestions[c.id][index]
+          return [t.name, c.grade, c.name, s.name, q.order, q.content, score.count, score.mean]
+        })))))
+    book.getWorksheet('老师 × 班级 × 题目')!.getColumn(6).width = 52
   }
   if (data.hasLegacyAnswers) {
     sheet(book, '学校概况', ['学校', '份数', '参与班级数', '总班级数', '均分'],

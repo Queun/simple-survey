@@ -93,7 +93,20 @@ async function seed() {
     const created = await tx.period.create({ data: {
       name: '2026 秋季学期学生评教', startDate: new Date(now - 86400000), endDate: new Date(now + 30 * 86400000),
       subjects: { create: subjects.map(s => ({ subjectId: s.id })) },
-      questions: { create: ['老师上课讲得清楚，我能听懂。', '老师鼓励我们提问和发言。', '老师布置的作业量合适。', '老师会认真批改作业，并告诉我哪里需要改进。', '老师关心我们，对同学公平。']
+      questions: { create: [
+        '老师上课讲得清楚，我能听懂。',
+        '老师会用具体的例子解释难懂的内容。',
+        '老师提问后，会留时间让我们自己想一想。',
+        '老师鼓励我们说出不同的想法。',
+        '当我们没听懂时，老师会换一种方法再讲一遍。',
+        '老师布置的作业量合适。',
+        '课后的练习能帮助我掌握课堂上学过的内容。',
+        '老师批改作业后，我能知道具体要改进哪里。',
+        '老师会给每位同学参与课堂活动的机会。',
+        '遇到学习困难时，老师愿意耐心帮助我。',
+        '即使我答错了，老师也会认真听我说完。',
+        '一节课结束时，我知道这节课学到了什么。',
+      ]
         .map((content, i) => ({ order: i + 1, content, options })) },
     }, include: { questions: { orderBy: { order: 'asc' }, select: { id: true } } } })
     if (process.env.SEED_SUBMISSIONS === '1') {

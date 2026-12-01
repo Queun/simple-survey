@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs'
+import { teacherQuestionRows } from '@/components/statistics/TeacherDetail'
 import { NextRequest } from 'next/server'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { GET as principalStats } from '@/app/api/principal/statistics/route'
@@ -121,6 +122,45 @@ describe('S10 统计与导出', () => {
     for (const row of [one.school, ...one.grades, ...one.questions, ...one.subjects, ...one.gradeSubjects, one.teachers[0]]) checkHidden(row, 1)
   })
 
+  it('老师班级矩阵按学科聚合，跨科按卷去重；较全部取本学科的同题，少于三份的题格只返回份数', async () => {
+    const base = await prisma.submission.findFirstOrThrow({ where: { schoolId, periodId, class: { grade: '二年级' } },
+      include: { answers: { orderBy: [{ subjectId: 'asc' }, { questionId: 'asc' }] } } })
+    const added: number[] = []
+    try {
+      // 同班同一位老师教两科。第 3 份只答每科第 1 题，第 2 题即使合科也只有两份。
+      for (const scores of [[1, 0, 4, 2], [0, null, 3, null]]) {
+        const paper = await prisma.submission.create({ data: { schoolId, periodId, classId: base.classId,
+          answers: { create: base.answers.flatMap(({ teacherId, subjectId, questionId, maxScore }, index) => {
+            const score = scores[index]
+            return score === null ? [] : [{ teacherId, subjectId, questionId, maxScore, score }]
+          }) },
+        } })
+        added.push(paper.id)
+      }
+      const response = await principalStats(req(principal, '?subjectId=' + mathId), ctx)
+      expect(response.status).toBe(200)
+      const { data }: { data: PrincipalStatistics } = await response.json()
+      const a = data.teachers.find(t => t.name === '甲老师')!
+      const [math, chinese] = a.subjects
+      expect(a.all.groups.map(c => c.grade)).toEqual(['一年级', '二年级'])
+      expect(a.all.groups[1]).toMatchObject({ count: 3, mean: 61, median: 37.5, highest: 100, lowest: 30 })
+      for (const [scope, expected] of [[math, 40], [chinese, 80], [a.all, 60]] as const) {
+        expect(scope.classQuestions[base.classId]).toEqual([{ count: 3, mean: expected }, { count: 2 }])
+      }
+      expect(math.questions[0].mean).toBe(50)
+      const rows = teacherQuestionRows(math, base.classId)
+      expect(rows[0]).toMatchObject({ score: { count: 3, mean: 40 }, delta: -10 })
+      expect(rows[1].delta).toBeUndefined()
+      expect(teacherQuestionRows(a.all, base.classId)[0].delta).toBe(0)
+      const b = data.teachers.find(t => t.name === '乙老师')!
+      const empty = b.all.groups.find(c => c.grade === '三年级')!
+      checkHidden(empty, 0)
+      expect(b.all.classQuestions[empty.id]).toEqual([{ count: 0 }, { count: 0 }])
+    } finally {
+      await prisma.submission.deleteMany({ where: { id: { in: added } } })
+    }
+  })
+
   it('默认进行期、显式选择、跨校请求及教师访问限制', async () => {
     const response = await principalStats(req(principal), ctx)
     expect(response.status).toBe(200)
@@ -214,7 +254,7 @@ describe('S10 统计与导出', () => {
     expect((await adminStats(req(admin, '?schoolId=9999'), ctx)).status).toBe(404)
   })
 
-  it('校长 Excel 拆分班科，按当前筛选逐行核对三个表、空分数及学校边界', async () => {
+  it('校长 Excel 拆分班科，按当前筛选逐行核对四个表、空分数及学校边界', async () => {
     for (const query of ['', '?grade=一年级&subjectId=' + mathId]) {
       const request = req(principal, query)
       const response = await principalExport(request, ctx)
@@ -226,9 +266,15 @@ describe('S10 统计与导出', () => {
       const rows = [
         data.teachers.map(t => [t.name, t.subjects.filter(s => visible.includes(s.subjectId)).map(s => s.name).join('、'), t.count, t.mean, t.median]),
         data.teachers.flatMap(t => t.all.classes.filter(c => visible.includes(c.subjectId)).map(c => [t.name, c.grade, c.name, c.subject, c.count, c.mean, c.median, c.highest, c.lowest])),
+        data.teachers.flatMap(t => t.subjects.filter(s => visible.includes(s.subjectId)).flatMap(s =>
+          s.classes.flatMap(c => s.questions.map((q, i) => {
+            const score = s.classQuestions[c.id][i]
+            return [t.name, c.grade, c.name, s.name, q.order, q.content, score.count, score.mean]
+          })))),
         data.gradeSubjects.map(s => [s.subject, s.grade, s.count, s.mean]),
       ]
-      expect(book.worksheets).toHaveLength(3)
+      expect(book.worksheets).toHaveLength(4)
+      expect(book.worksheets[2].name).toBe('老师 × 班级 × 题目')
       expect(book.worksheets[1].getCell('D1').value).toBe('学科')
       rows.forEach((sheetRows, index) => {
         const sheet = book.worksheets[index]

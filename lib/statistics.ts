@@ -15,12 +15,12 @@ type Distribution = Score & { median?: number, highest?: number, lowest?: number
 const noScore: Score = { count: 0 }
 const noDistribution: Distribution = { count: 0 }
 type Key = number | bigint | string
-type Bucket = { k1: Key, k2: Key, k3: Key, count: bigint, mean: number | null }
+type Bucket = { k1: Key, k2: Key, k3: Key, k4?: Key, count: bigint, mean: number | null }
 
 function lookup<Row extends Bucket, Value>(rows: Row[], empty: Value, read: (row: Row) => Value) {
-  const key = (a: Key, b: Key, c: Key) => JSON.stringify([String(a), String(b), String(c)])
-  const index = new Map(rows.map(row => [key(row.k1, row.k2, row.k3), read(row)]))
-  return (a: Key = 0, b: Key = 0, c: Key = 0) => index.get(key(a, b, c)) ?? empty
+  const key = (a: Key, b: Key, c: Key, d: Key = 0) => JSON.stringify([String(a), String(b), String(c), String(d)])
+  const index = new Map(rows.map(row => [key(row.k1, row.k2, row.k3, row.k4), read(row)]))
+  return (a: Key = 0, b: Key = 0, c: Key = 0, d: Key = 0) => index.get(key(a, b, c, d)) ?? empty
 }
 
 function readScore(row: Bucket): Score {
@@ -38,11 +38,12 @@ function source(scope: Scope) {
 }
 const percent = Prisma.sql`100.0 * a.score / a.maxScore`
 
-async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', third: Dimension = 'all') {
+async function scores(db: Db, scope: Scope, first: Dimension, second: Dimension = 'all', third: Dimension = 'all', fourth?: Dimension) {
   const rows = await db.$queryRaw<Bucket[]>(Prisma.sql`
-    SELECT ${columns[first]} AS k1, ${columns[second]} AS k2, ${columns[third]} AS k3, COUNT(DISTINCT s.id) AS count,
+    SELECT ${columns[first]} AS k1, ${columns[second]} AS k2, ${columns[third]} AS k3,
+      ${fourth ? Prisma.sql`${columns[fourth]} AS k4,` : Prisma.empty} COUNT(DISTINCT s.id) AS count,
       CASE WHEN COUNT(DISTINCT s.id) >= ${MIN_SUBMISSIONS} THEN ROUND(AVG(${percent}), 1) END AS mean
-    ${source(scope)} ${first === 'teacher' ? Prisma.sql`AND a.teacherId IS NOT NULL` : Prisma.empty} GROUP BY k1, k2, k3`)
+    ${source(scope)} ${first === 'teacher' ? Prisma.sql`AND a.teacherId IS NOT NULL` : Prisma.empty} GROUP BY k1, k2, k3 ${fourth ? Prisma.sql`, k4` : Prisma.empty}`)
   return lookup(rows, noScore, readScore)
 }
 
@@ -173,16 +174,31 @@ export function principalStatistics(schoolId: number, periodId: number, grade?: 
     const byClass = await distributions(db, detailScope, 'subject', 'group')
     const byQuestion = await scores(db, detailScope, 'teacher', 'question')
     const bySubjectQuestion = await scores(db, detailScope, 'teacher', 'subject', 'question')
+    const byTeacherClass = await distributions(db, detailScope, 'group')
+    const byClassQuestion = await scores(db, detailScope, 'teacher', 'group', 'question')
+    const bySubjectClassQuestion = await scores(db, detailScope, 'teacher', 'subject', 'group', 'question')
     const teachers = roster.filter(t => subjectId ? assignments.get(t.id)?.has(subjectId) : !grade || assignments.has(t.id))
       .map(t => {
-        const subjects = dims.options.subjects.filter(s => assignments.get(t.id)?.has(s.id)).map(s => ({
-          subjectId: s.id, name: s.name, ...bySubject(t.id, s.id),
-          classes: dims.groups.filter(c => assignments.get(t.id)?.get(s.id)?.has(c.id)).map(c => ({
+        const assigned = assignments.get(t.id)
+        const subjects = dims.options.subjects.filter(s => assigned?.has(s.id)).map(s => {
+          const classes = dims.groups.filter(c => assigned?.get(s.id)?.has(c.id)).map(c => ({
             id: c.id, grade: c.grade, name: c.name, subjectId: s.id, subject: s.name, ...byClass(t.id, s.id, c.id),
-          })),
-          questions: dims.questions.map(q => ({ ...q, ...bySubjectQuestion(t.id, s.id, q.id) })),
+          }))
+          return {
+            subjectId: s.id, name: s.name, ...bySubject(t.id, s.id), classes,
+            questions: dims.questions.map(q => ({ ...q, ...bySubjectQuestion(t.id, s.id, q.id) })),
+            classQuestions: Object.fromEntries(classes.map(c => [c.id,
+              dims.questions.map(q => bySubjectClassQuestion(t.id, s.id, c.id, q.id))])),
+          }
+        })
+        const classSubjects = subjects.flatMap(s => s.classes)
+        const classIds = new Set(classSubjects.map(c => c.id))
+        const groups = dims.groups.filter(c => classIds.has(c.id)).map(c => ({
+          id: c.id, grade: c.grade, name: c.name, ...byTeacherClass(t.id, c.id),
         }))
-        const all = { ...byTeacher(t.id), classes: subjects.flatMap(s => s.classes),
+        const all = { ...byTeacher(t.id), classes: classSubjects, groups,
+          classQuestions: Object.fromEntries(groups.map(c => [c.id,
+            dims.questions.map(q => byClassQuestion(t.id, c.id, q.id))])),
           questions: dims.questions.map(q => ({ ...q, ...byQuestion(t.id, q.id) })) }
         const current = subjects.find(s => s.subjectId === subjectId) ?? all
         return { ...t, ...(subjectId ? bySubject(t.id, subjectId) : byTeacher(t.id)),
