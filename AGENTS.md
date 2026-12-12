@@ -12,8 +12,11 @@
 - 不提交 `.env`、数据库文件和 Prisma 生成代码；密钥只从环境变量读。
 
 ## 开工与收工
+
+用户直接委托统筹的助手是本次任务的主负责人。受派执行者按任务单交付，评审者只提意见，不修改项目或继续派工。
+
 - 开工：读 STATUS、`git log -10`、对应事项的任务文件（`.codex/handoffs/S<编号>-*/task.md`）；先确认 `npm test` 和 `npm run build` 能跑。
-- 收工：更新任务文件的进度、发现、决定；提交尾行写 `Refs:` / `Agent:` / `Verified:`。STATUS 和需求基线只由 Claude 改。
+- 收工：更新任务文件的进度、发现、决定；提交尾行写 `Refs:` / `Agent:` / `Verified:`。主负责人负责提交、维护 STATUS 和需求基线。
 
 ## 完成标准
 - `npm run lint`、`npm test`、`npm run build` 通过；UI 改动要在浏览器里实际看过，没看就标“未验收”。
