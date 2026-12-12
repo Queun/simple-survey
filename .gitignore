@@ -52,3 +52,7 @@ yarn-error.log*
 # agent handoffs
 .codex/
 *.db.bak-*
+
+# user manual screenshots
+/.manual-shots/
+/docs/manual/*.docx

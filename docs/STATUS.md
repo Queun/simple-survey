@@ -1,6 +1,6 @@
 # 现状
 
-更新于 2026-12-01。本页只写当前状态，做完的事项删掉，历史用 `git log --grep=S<编号>` 查。需求和决策见 [requirements.md](requirements.md)。
+更新于 2026-12-13。本页只写当前状态，做完的事项删掉，历史用 `git log --grep=S<编号>` 查。需求和决策见 [requirements.md](requirements.md)。
 
 ## 一句话
 
@@ -16,6 +16,7 @@
 - S19 学校演示：本机演示环境已就绪，按 `docs/school-pilot-guide.md` 第一节演示。演示前运行 `npm run demo:reset` 重建演示库。
 
 等外部
+- S24 用户操作手册：按角色分成学生、教师、校长、管理员四份，另有一份内部讨论事项，见 [docs/manual/](manual/README.md)。讨论稿待 12-16（周三）会议确认，会后按结论改 `scripts/manual/build.mjs` 并重新生成。
 - S23 用真实旧库跑一遍导入：导入命令 `npm run import-v1` 已经完成，用旧版结构的测试数据验证过。需要旧电脑上的数据库备份，见 README“从第一版迁移”。
 - S11 部署到学校自有服务器：等演示结束和服务器环境信息。初始化命令 `npm run init-admin` 已经备好。还需要：
   - SQLite 定时备份；
